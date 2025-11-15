@@ -1,0 +1,144 @@
+Battle mode
+
+- Attack
+  - Character auto attacks after each defense phase
+  - Their weapon determines the speed (duration between attacks) and power (attack damage)
+- Defense
+  - Player uses the bar to select their defense
+  - Power bar has three sections between the tails or fail bar
+    - parry
+      - smallest section
+      - blocks 100%
+      - deals damage
+    - block
+      - Largest section
+      - allows some damage
+    - dodge
+      - medium section
+      - blocks fully
+    - fail
+      - enemy does damage
+- Enemies
+  - low level enemy
+    - bandit
+      - low health
+      - low damage
+      - attacks fast
+    - warrior
+      - medium health
+      - medium damage
+      - attacks slow
+    - mage
+      - low health
+      - high damage
+      - attacks slow
+  - Boss
+    - Boss 1
+      - low health
+      - high damage
+      - attacks slow
+    - Boss 2
+      - high health
+      - low damage
+      - attacks medium
+    - Boss 3
+      - high health
+      - high damage
+      - attacks fast
+    - etc
+- Game loop
+
+  - 1 environment per enemy/boss phase
+  - 3 randomized low level enemies
+  - shop phase after each enemy
+  - 1 boss
+
+- Shop
+
+  - after each enemy they give you souls
+  - character goes to the shop after each defeated enemy
+  - purchase passives, weapons, or instant consumable
+    - character can have 3 passives and 1 weapon
+  - store has a selection of 5 items
+  - you can sell your items to purchase new ones
+  - if you purchase the same item from the store that you own then you can increase its stats relative to its rarity
+  - weapons and passives each get rarity each with their own color and price
+    - common
+    - uncommon
+    - rare
+    - legendary
+    - epic
+  - possibility of rarity increases as you level
+    - after each boss rarity levels can increase
+      - Boss 1: all common items in shop
+      - Boss 2: half common half uncommon
+      - Boss 3: half uncommon half rare
+      - etc
+  - items
+    - weapons
+    - knife
+      - damage type: physical
+      - attack speed: fast
+      - damage: low
+    - sword
+      - damage type: physical
+      - attack speed: medium
+      - damage: medium
+    - axe
+      - damage type: physical
+      - attack speed: slow
+      - damage: slow
+    - passives
+    - armor
+      - increases total health
+    - boots
+      - increase parry window
+    - shield
+      - increase block window
+      - reduce damage taken
+    - helmet
+      - increase dodge window
+      - reduce critical damage taken
+    - gauntlets
+      - increase attack speed
+      - increase attack damage
+    - amulet
+      - lifesteal on successful parry
+      - restore health on kill
+    - ring
+      - increase all defense windows slightly
+      - reduce damage taken from failed defenses
+    - cloak
+      - increase dodge window
+      - chance to avoid damage on failed defense
+    - bracers
+      - increase attack damage
+      - chance for critical hits
+    - greaves
+      - increase block window
+      - reduce damage taken while blocking
+    - belt
+      - increase total health
+      - increase maximum souls earned
+  - consumables
+    - health potion
+      - restore health instantly
+    - damage potion
+      - next 3 attacks deal increased damage
+    - speed potion
+      - attack speed increased for next 5 attacks
+    - defense potion
+      - next 3 enemy attacks deal reduced damage
+    - parry potion
+      - parry window increased for next 3 enemy attacks
+    - soul potion
+      - gain bonus souls after battle
+    - berserker potion
+      - attack speed and damage increased, but take more damage for next 5 attacks
+    - fortitude potion
+      - all defense windows increased for next 3 enemy attacks
+
+- Starting equipment
+  - sword
+  - shield
+  - boots

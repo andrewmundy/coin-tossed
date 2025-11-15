@@ -53,14 +53,14 @@ function GameOver:draw()
     -- Reason box
     drawBox(w/2 - 200, 80, 400, 40, DOS.DARK_GRAY, DOS.RED)
     love.graphics.setColor(DOS.BRIGHT_RED)
-    love.graphics.setFont(Fonts.large)
+    love.graphics.setFont(Fonts.medium)
     love.graphics.printf("3 Consecutive Tails!", w/2 - 200, 90, 400, "center")
     
     -- Final score section
     drawBox(w/2 - 250, 140, 500, 180, DOS.BLUE, DOS.BRIGHT_CYAN)
     
     love.graphics.setColor(DOS.WHITE)
-    love.graphics.setFont(Fonts.large)
+    love.graphics.setFont(Fonts.medium)
     love.graphics.printf("FINAL SCORE", w/2 - 250, 155, 500, "center")
     
     love.graphics.setFont(Fonts.title)
@@ -68,7 +68,7 @@ function GameOver:draw()
     love.graphics.printf(math.floor(self.final_souls), w/2 - 250, 185, 500, "center")
     
     love.graphics.setColor(DOS.BRIGHT_CYAN)
-    love.graphics.setFont(Fonts.large)
+    love.graphics.setFont(Fonts.medium)
     love.graphics.printf("SOULS", w/2 - 250, 220, 500, "center")
     
     love.graphics.setColor(DOS.LIGHT_GRAY)
@@ -84,7 +84,7 @@ function GameOver:draw()
     -- Heads
     drawBox(stats_x, stats_y, stats_width, row_height, DOS.DARK_GRAY, DOS.BRIGHT_GREEN)
     love.graphics.setColor(DOS.BRIGHT_GREEN)
-    love.graphics.setFont(Fonts.large)
+    love.graphics.setFont(Fonts.medium)
     love.graphics.printf("HEADS: " .. self.heads_count, stats_x + 10, stats_y + 5, stats_width - 20, "left")
     
     -- Tails
@@ -108,7 +108,7 @@ function GameOver:draw()
     
     -- ESC instructions
     love.graphics.setColor(DOS.DARK_GRAY)
-    love.graphics.setFont(Fonts.normal)
+    love.graphics.setFont(Fonts.medium)
     love.graphics.printf("ESC to quit", 0, h - 25, w, "center")
     
     love.graphics.setColor(DOS.WHITE)

@@ -331,17 +331,21 @@ function PowerMeter:draw()
 
             -- Draw glow effect for edge zones (special!)
             if zone.result == "edge" then
+                -- Use custom color if set (for block zone), otherwise use zone.color
+                local glow_color = zone.color_override or zone.color
                 -- Multiple layers of glow (moves with block)
-                love.graphics.setColor(zone.color[1], zone.color[2], zone.color[3], 0.15)
+                love.graphics.setColor(glow_color[1], glow_color[2], glow_color[3], 0.15)
                 love.graphics.rectangle("fill", zone_x - 8, block_y - 8, zone_width + 16, block_height + 16)
-                love.graphics.setColor(zone.color[1], zone.color[2], zone.color[3], 0.25)
+                love.graphics.setColor(glow_color[1], glow_color[2], glow_color[3], 0.25)
                 love.graphics.rectangle("fill", zone_x - 4, block_y - 4, zone_width + 8, block_height + 8)
-                love.graphics.setColor(zone.color[1], zone.color[2], zone.color[3], 0.35)
+                love.graphics.setColor(glow_color[1], glow_color[2], glow_color[3], 0.35)
                 love.graphics.rectangle("fill", zone_x - 2, block_y - 2, zone_width + 4, block_height + 4)
             end
 
             -- Draw the main block (no shadows for DOS style)
-            love.graphics.setColor(zone.color)
+            -- Use custom color if set (for block zone), otherwise use zone.color
+            local block_color = zone.color_override or zone.color
+            love.graphics.setColor(block_color)
             love.graphics.rectangle("fill", zone_x, block_y, zone_width, block_height)
 
             -- Draw inner shadow (top and left edges for depth)
@@ -354,11 +358,12 @@ function PowerMeter:draw()
             love.graphics.rectangle("fill", zone_x + 2, block_y + 1, zone_width - 4, 3)
 
             -- Draw bright highlight on right edge
-            love.graphics.setColor(zone.color[1] * 1.3, zone.color[2] * 1.3, zone.color[3] * 1.3, 0.7)
+            local highlight_color = zone.color_override or zone.color
+            love.graphics.setColor(highlight_color[1] * 1.3, highlight_color[2] * 1.3, highlight_color[3] * 1.3, 0.7)
             love.graphics.rectangle("fill", zone_x + zone_width - 3, block_y + 2, 2, block_height - 4)
 
             -- Draw block border (darker outline)
-            love.graphics.setColor(zone.color[1] * 0.5, zone.color[2] * 0.5, zone.color[3] * 0.5)
+            love.graphics.setColor(highlight_color[1] * 0.5, highlight_color[2] * 0.5, highlight_color[3] * 0.5)
             love.graphics.setLineWidth(2)
             love.graphics.rectangle("line", zone_x, block_y, zone_width, block_height, 3, 3)
 

@@ -62,7 +62,7 @@ function Shop:draw()
     
     -- Souls display centered in header
     love.graphics.setColor(DOS.BRIGHT_GREEN)
-    love.graphics.setFont(Fonts.xxlarge)
+    love.graphics.setFont(Fonts.xlarge)
     love.graphics.printf(math.floor(self.game_data.souls) .. " SOULS", 0, 15, w, "center")
     
     -- Close button (X) on the upper right
@@ -71,7 +71,7 @@ function Shop:draw()
     local close_button_y = 10
     drawBox(close_button_x, close_button_y, close_button_size, close_button_size, DOS.RED, DOS.RED)
     love.graphics.setColor(DOS.WHITE)
-    love.graphics.setFont(Fonts.xxlarge)
+    love.graphics.setFont(Fonts.xlarge)
     love.graphics.printf("X", close_button_x, close_button_y + 5, close_button_size, "center")
     
     -- "YOUR GEMS" section - wrapped layout (dynamic based on coin tier)
@@ -87,7 +87,7 @@ function Shop:draw()
     
     -- Title
     love.graphics.setColor(DOS.BRIGHT_CYAN)
-    love.graphics.setFont(Fonts.large)
+    love.graphics.setFont(Fonts.medium)
     love.graphics.printf("YOUR GEMS (" .. #self.game_data.owned_cards .. "/" .. max_card_slots .. ")", 20, owned_y, w - 40, "left")
     
     owned_y = owned_y + 35
@@ -169,7 +169,7 @@ function Shop:draw()
                     love.graphics.printf(level_stars .. " " .. card_def.name, owned_card_x + 5, owned_card_y + 5, owned_card_width - 10, "center")
                     love.graphics.printf("Lv." .. owned.level, owned_card_x + 5, owned_card_y + 22, owned_card_width - 10, "center")
                     love.graphics.setColor(DOS.RED)
-                    love.graphics.setFont(Fonts.tiny)
+                    love.graphics.setFont(Fonts.small)
                     love.graphics.printf("R-CLICK: " .. sell_price, owned_card_x + 5, owned_card_y + 40, owned_card_width - 10, "center")
                 else
                     -- Normal display - compact layout
@@ -180,7 +180,7 @@ function Shop:draw()
                     local effect = card_def.effect(owned.level, self.game_data)
                     local effect_text = self:formatEffect(effect, owned.level)
                     love.graphics.setColor(DOS.BLACK)
-                    love.graphics.setFont(Fonts.tiny)
+                    love.graphics.setFont(Fonts.small)
                     love.graphics.printf(effect_text, owned_card_x + 5, owned_card_y + 45, owned_card_width - 10, "center")
                 end
             end
@@ -300,19 +300,19 @@ function Shop:draw()
         
         -- Description (moved down to avoid gem overlap)
         love.graphics.setColor(text_color)
-        love.graphics.setFont(Fonts.normal)
+        love.graphics.setFont(Fonts.medium)
         love.graphics.printf(shop_card.card.description, card_x + 10, card_y + 120, card_width - 20, "center")
         
         -- Effect preview (moved down further)
         local effect = shop_card.card.effect(shop_card.level, self.game_data)
         local effect_text = self:formatEffect(effect, shop_card.level)
         love.graphics.setColor(text_color)
-        love.graphics.setFont(Fonts.smallMed)
+        love.graphics.setFont(Fonts.small)
         love.graphics.printf(effect_text, card_x + 10, card_y + 150, card_width - 20, "center")
         
         -- Cost display (red for unaffordable, black for affordable)
         love.graphics.setColor(can_afford and DOS.BLACK or DOS.BRIGHT_RED)
-        love.graphics.setFont(Fonts.large)
+        love.graphics.setFont(Fonts.medium)
         love.graphics.printf(cost, card_x + 5, card_y + card_height - 30, card_width - 10, "center")
         
         -- Selection prompt
@@ -351,7 +351,7 @@ function Shop:draw()
         
         -- Draw coin name at very top
         love.graphics.setColor(can_afford_coin and DOS.WHITE or DOS.LIGHT_GRAY)
-        love.graphics.setFont(Fonts.large)
+        love.graphics.setFont(Fonts.medium)
         love.graphics.printf(next_tier.name, coin_slot_x + 5, coin_slot_y + 8, card_width - 10, "center")
         
         -- Draw the actual next tier coin in center
@@ -400,7 +400,7 @@ function Shop:draw()
         -- Selection prompt
         if hovering_coin then
             love.graphics.setColor(can_afford_coin and DOS.WHITE or DOS.LIGHT_GRAY)
-            love.graphics.setFont(Fonts.tiny)
+            love.graphics.setFont(Fonts.small)
             if can_afford_coin then
                 love.graphics.printf("[CLICK TO UPGRADE]", coin_slot_x + 5, coin_slot_y + card_height - 10, card_width - 10, "center")
             else

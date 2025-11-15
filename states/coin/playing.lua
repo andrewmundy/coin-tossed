@@ -190,13 +190,13 @@ function Playing:draw()
     if isMobile then
         -- Mobile: larger number, right-aligned text
         love.graphics.printf(math.floor(self.souls), layout.souls.x + 10, layout.souls.y + 8, layout.souls.width - 100, "left")
-        love.graphics.setFont(Fonts.normal)
+        love.graphics.setFont(Fonts.medium)
         love.graphics.printf("SOULS", layout.souls.x + layout.souls.width - 90, layout.souls.y + 13, 80, "left")
     else
         -- Desktop: original layout
         love.graphics.printf(math.floor(self.souls), layout.souls.x + 10, layout.souls.y + 10, 160, "left")
         love.graphics.setColor(DOS.BLACK)
-        love.graphics.setFont(Fonts.normal)
+        love.graphics.setFont(Fonts.medium)
         love.graphics.printf("SOULS", layout.souls.x + 100, layout.souls.y + 15, 90, "left")
     end
     
@@ -217,12 +217,12 @@ function Playing:draw()
     love.graphics.setColor(DOS.BLACK)
     if isMobile then
         love.graphics.printf(self.consecutive_tails .. "/" .. tails_limit, layout.tails.x + 10, layout.tails.y + 8, layout.tails.width - 100, "left")
-        love.graphics.setFont(Fonts.normal)
+        love.graphics.setFont(Fonts.medium)
         love.graphics.printf("TAILS", layout.tails.x + layout.tails.width - 90, layout.tails.y + 13, 80, "left")
     else
         love.graphics.printf(self.consecutive_tails .. "/" .. tails_limit, layout.tails.x + 10, layout.tails.y + 10, 80, "left")
         love.graphics.setColor(DOS.BLACK)
-        love.graphics.setFont(Fonts.normal)
+        love.graphics.setFont(Fonts.medium)
         love.graphics.printf("TAILS", layout.tails.x + 100, layout.tails.y + 15, 90, "left")
     end
     
@@ -232,12 +232,12 @@ function Playing:draw()
     love.graphics.setColor(DOS.BLACK)
     if isMobile then
         love.graphics.printf(self.flips, layout.flips.x + 10, layout.flips.y + 8, layout.flips.width - 100, "left")
-        love.graphics.setFont(Fonts.normal)
+        love.graphics.setFont(Fonts.medium)
         love.graphics.printf("FLIPS", layout.flips.x + layout.flips.width - 90, layout.flips.y + 13, 80, "left")
     else
         love.graphics.printf(self.flips, layout.flips.x + 10, layout.flips.y + 10, 80, "left")
         love.graphics.setColor(DOS.BLACK)
-        love.graphics.setFont(Fonts.normal)
+        love.graphics.setFont(Fonts.medium)
         love.graphics.printf("FLIPS", layout.flips.x + 100, layout.flips.y + 15, 90, "left")
     end
     
@@ -248,7 +248,7 @@ function Playing:draw()
     
     -- Card Multiplier box (left side) - BLUE background with BLACK text
     drawBox(layout.coinMult.x, layout.coinMult.y + coin_mult_offset, layout.coinMult.width, layout.coinMult.height, DOS.BRIGHT_BLUE, DOS.BRIGHT_BLUE)
-    love.graphics.setFont(Fonts.xxlarge)
+    love.graphics.setFont(Fonts.xlarge)
     love.graphics.setColor(DOS.BLACK)
     love.graphics.printf(string.format("%.2fx", card_mult), layout.coinMult.x, layout.coinMult.y + 10 + coin_mult_offset, layout.coinMult.width, "center")
     love.graphics.setColor(DOS.BLACK)
@@ -256,7 +256,7 @@ function Playing:draw()
     love.graphics.printf("COIN", layout.coinMult.x, layout.coinMult.y + 40 + coin_mult_offset, layout.coinMult.width, "center")
     
     -- "×" symbol in the middle
-    love.graphics.setFont(Fonts.xxlarge)
+    love.graphics.setFont(Fonts.xlarge)
     love.graphics.setColor(DOS.LIGHT_GRAY)
     love.graphics.printf("×", layout.multSeparator.x, layout.multSeparator.y, 16, "center")
     
@@ -274,7 +274,7 @@ function Playing:draw()
     end
     
     drawBox(layout.streakMult.x, layout.streakMult.y + streak_mult_offset, layout.streakMult.width, layout.streakMult.height, streak_bg, streak_bg)
-    love.graphics.setFont(Fonts.xxlarge)
+    love.graphics.setFont(Fonts.xlarge)
     love.graphics.setColor(DOS.BLACK)
     love.graphics.printf(string.format("%.2fx", self.streak_multiplier), layout.streakMult.x, layout.streakMult.y + 10 + streak_mult_offset, layout.streakMult.width, "center")
     love.graphics.setColor(DOS.BLACK)
@@ -312,11 +312,11 @@ function Playing:draw()
                     -- Card name with level stars
                     local level_stars = string.rep("*", owned.level)
                     love.graphics.setColor(1, 1, 1)
-                    love.graphics.setFont(Fonts.smallMed)
+                    love.graphics.setFont(Fonts.small)
                     love.graphics.printf(level_stars .. " " .. card_def.name, w - 175, card_y + 8, 160, "left")
                     
                     love.graphics.setColor(card_def.rarity.color)
-                    love.graphics.setFont(Fonts.tiny)
+                    love.graphics.setFont(Fonts.small)
                     love.graphics.printf("Lv." .. owned.level .. " - " .. card_def.rarity.name, w - 175, card_y + 24, 160, "left")
                     
                     love.graphics.setColor(0.9, 0.9, 0.9)
@@ -328,7 +328,7 @@ function Playing:draw()
                     local Shop = require("states.coin.shop")
                     local effect_text = Shop:formatEffect(effect, owned.level)
                     love.graphics.setColor(0.5, 1, 0.5)
-                    love.graphics.setFont(Fonts.tiny)
+                    love.graphics.setFont(Fonts.small)
                     love.graphics.printf(effect_text, w - 175, card_y + 62, 160, "left")
                 end
             end
@@ -357,11 +357,11 @@ function Playing:draw()
                     -- Card name with level stars
                     local level_stars = string.rep("*", owned.level)
                     love.graphics.setColor(1, 1, 1)
-                    love.graphics.setFont(Fonts.smallMed)
+                    love.graphics.setFont(Fonts.small)
                     love.graphics.printf(level_stars .. " " .. card_def.name, w - 155, card_y + 8, 140, "left")
                     
                     love.graphics.setColor(card_def.rarity.color)
-                    love.graphics.setFont(Fonts.tiny)
+                    love.graphics.setFont(Fonts.small)
                     love.graphics.printf("Lv." .. owned.level, w - 155, card_y + 24, 140, "left")
                 end
             end
@@ -370,7 +370,7 @@ function Playing:draw()
     
     -- Debug hints (smaller on mobile)
     love.graphics.setColor(DOS.DARK_GRAY)
-    love.graphics.setFont(isMobile and Fonts.tiny or Fonts.small)
+    love.graphics.setFont(Fonts.small)
     love.graphics.printf("S: Shop", layout.hints.x, layout.hints.y, 70, "left")
     if not isMobile then
         love.graphics.printf("C: Cards", layout.hints.x, layout.hints.y + 15, 70, "left")
@@ -378,7 +378,7 @@ function Playing:draw()
     
     if self.consecutive_tails >= tails_limit - 1 then
         love.graphics.setColor(DOS.BRIGHT_RED)
-        love.graphics.setFont(isMobile and Fonts.medium or Fonts.large)
+        love.graphics.setFont(Fonts.medium)
         love.graphics.printf("WARNING: One more tails and you lose!", 
             0, layout.warning.y, w, "center")
     end
@@ -448,7 +448,7 @@ function Playing:draw()
         love.graphics.rectangle("line", layout.result.x, box_y, layout.result.width, layout.result.height - 30)
         
         love.graphics.setColor(result_color[1], result_color[2], result_color[3], alpha)
-        love.graphics.setFont(isMobile and Fonts.large or Fonts.huge)
+        love.graphics.setFont(Fonts.xlarge)
         love.graphics.printf(result_text, layout.result.x, box_y + 12, layout.result.width, "center")
     end
     
@@ -465,7 +465,7 @@ function Playing:drawSettingsButton()
     -- Draw X text in white (no background, no border)
     local text_color = self.settings_button_hovered and 1.0 or 0.7  -- Brighter when hovered
     love.graphics.setColor(text_color, text_color, text_color, 1)
-    love.graphics.setFont(Fonts.large)
+    love.graphics.setFont(Fonts.medium)
     love.graphics.printf("X", settings_button_x, settings_button_y + 5, settings_button_size, "center")
     
     love.graphics.setColor(1, 1, 1)

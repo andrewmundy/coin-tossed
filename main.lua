@@ -3,6 +3,10 @@
 
 local Gamestate = require("utils.gamestate")
 local Intro = require("states.shared.intro")
+local Style = require("style")
+
+-- Global style reference (new design system)
+Style = Style
 
 -- Global fonts table
 Fonts = {}
@@ -28,39 +32,20 @@ UseCRTEffect = true -- Enabled, will gracefully fall back if shaders fail
 -- CRT scanline intensity (0.0 = none, 0.05 = subtle, 0.1 = medium, 0.2 = strong)
 CRTScanlineIntensity = 0.015 -- Adjust this value to make CRT more or less intense
 
--- DOS Color Palette (16 colors)
-DOS = {
-    BLACK = { 0, 0, 0 },
-    BLUE = { 0, 0, 0.667 },
-    GREEN = { 0, 0.667, 0 },
-    CYAN = { 0, 0.667, 0.667 },
-    RED = { 0.667, 0, 0 },
-    MAGENTA = { 0.667, 0, 0.667 },
-    BROWN = { 0.667, 0.333, 0 },
-    LIGHT_GRAY = { 0.667, 0.667, 0.667 },
-    DARK_GRAY = { 0.333, 0.333, 0.333 },
-    BRIGHT_BLUE = { 0.333, 0.333, 1 },
-    BRIGHT_GREEN = { 0.333, 1, 0.333 },
-    BRIGHT_CYAN = { 0.333, 1, 1 },
-    BRIGHT_RED = { 1, 0.333, 0.333 },
-    BRIGHT_MAGENTA = { 1, 0.333, 1 },
-    YELLOW = { 1, 1, 0.333 },
-    WHITE = { 1, 1, 1 }
-}
+-- DOS Color Palette (16 colors) - maintained for backward compatibility
+-- New code should use Style.Colors instead
+DOS = Style.Colors
 
 function love.load()
-    -- Load custom font
-    local font_path = "assets/fonts/MorePerfectDOSVGA.ttf"
-    Fonts.tiny = love.graphics.newFont(font_path, 9)
-    Fonts.small = love.graphics.newFont(font_path, 10)
-    Fonts.smallMed = love.graphics.newFont(font_path, 11)
-    Fonts.normal = love.graphics.newFont(font_path, 12)
-    Fonts.medium = love.graphics.newFont(font_path, 14)
-    Fonts.large = love.graphics.newFont(font_path, 16)
-    Fonts.xlarge = love.graphics.newFont(font_path, 20)
-    Fonts.xxlarge = love.graphics.newFont(font_path, 24)
-    Fonts.huge = love.graphics.newFont(font_path, 28)
-    Fonts.title = love.graphics.newFont(font_path, 40)
+    -- Load custom fonts from Style configuration
+    local font_path = Style.Typography.FONT_PATH
+    local sizes = Style.Typography.Sizes
+
+    -- Load font sizes (4 variants only)
+    Fonts.small = love.graphics.newFont(font_path, sizes.SMALL)
+    Fonts.medium = love.graphics.newFont(font_path, sizes.MEDIUM)
+    Fonts.xlarge = love.graphics.newFont(font_path, sizes.XLARGE)
+    Fonts.title = love.graphics.newFont(font_path, sizes.TITLE)
 
     -- Load sounds
     Sounds.coinFlip = love.audio.newSource("assets/sounds/coin-flip.WAV", "static")
@@ -95,6 +80,35 @@ function love.load()
     -- Set filter for all gems
     for _, gem in pairs(Images.gems) do
         gem:setFilter("nearest", "nearest")
+    end
+
+    -- Load battle enemy images
+    Images.battle_enemies = {
+        ["Skeleton_GBC.png"] = love.graphics.newImage("assets/images/battle/enemies/Skeleton_GBC.png"),
+        ["Goldman_GBC.png"] = love.graphics.newImage("assets/images/battle/enemies/Goldman_GBC.png"),
+        ["Wraith_GBC.png"] = love.graphics.newImage("assets/images/battle/enemies/Wraith_GBC.png"),
+        ["Dragonlord_DQ_GBC.png"] = love.graphics.newImage("assets/images/battle/enemies/Dragonlord_DQ_GBC.png"),
+        ["Chimaera_DQ_GBC.png"] = love.graphics.newImage("assets/images/battle/enemies/Chimaera_DQ_GBC.png"),
+        ["120px-Malroth_IandII_gbc.png"] = love.graphics.newImage(
+            "assets/images/battle/enemies/120px-Malroth_IandII_gbc.png"),
+        ["Wolf_GBC.png"] = love.graphics.newImage("assets/images/battle/enemies/Wolf_GBC.png")
+    }
+
+    -- Set filter for all enemy images
+    for _, enemy_img in pairs(Images.battle_enemies) do
+        enemy_img:setFilter("nearest", "nearest")
+    end
+
+    -- Load battle weapon images
+    Images.battle_weapons = {
+        knife = love.graphics.newImage("assets/images/battle/knife.png"),
+        sword = love.graphics.newImage("assets/images/battle/sword.png"),
+        heavy_sword = love.graphics.newImage("assets/images/battle/heavy sword.png")
+    }
+
+    -- Set filter for all weapon images
+    for _, weapon_img in pairs(Images.battle_weapons) do
+        weapon_img:setFilter("nearest", "nearest")
     end
 
     -- Define glow colors for each gem
