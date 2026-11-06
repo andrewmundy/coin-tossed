@@ -40,19 +40,31 @@ function Shop:enter(previous_state, game_data)
         
         -- Check if player owns this item (for upgrade)
         item.owned_level = 0
-        if item.type == "weapon" then
-            if game_data.player_weapon and game_data.player_weapon.id == item.id then
-                item.owned_level = game_data.player_weapon.level
+        -- Check new unified equipment system
+        for _, equipped_item in ipairs(game_data.player_equipment or {}) do
+            if equipped_item.id == item.id then
+                item.owned_level = equipped_item.level
                 item.level = item.owned_level + 1 -- Upgrade level
-                item.cost = Items.getCost("weapon", item.rarity, item.level)
+                item.cost = Items.getCost(item.type, item.rarity, item.level)
+                break
             end
-        elseif item.type == "passive" then
-            for _, passive in ipairs(game_data.player_passives or {}) do
-                if passive.id == item.id then
-                    item.owned_level = passive.level
+        end
+        -- Legacy support: check old system
+        if item.owned_level == 0 then
+            if item.type == "weapon" then
+                if game_data.player_weapon and game_data.player_weapon.id == item.id then
+                    item.owned_level = game_data.player_weapon.level
                     item.level = item.owned_level + 1
-                    item.cost = Items.getCost("passive", item.rarity, item.level)
-                    break
+                    item.cost = Items.getCost("weapon", item.rarity, item.level)
+                end
+            elseif item.type == "passive" then
+                for _, passive in ipairs(game_data.player_passives or {}) do
+                    if passive.id == item.id then
+                        item.owned_level = passive.level
+                        item.level = item.owned_level + 1
+                        item.cost = Items.getCost("passive", item.rarity, item.level)
+                        break
+                    end
                 end
             end
         end
@@ -60,6 +72,7 @@ function Shop:enter(previous_state, game_data)
     
     self.selected_index = nil
     self.hovered_index = nil
+    self.hovered_sell_button = nil  -- Which sell button is being hovered
 end
 
 function Shop:update(dt)
@@ -200,51 +213,97 @@ function Shop:draw()
         end
     end
     
-    -- Draw owned equipment (smaller)
-    local owned_y = h - 150
+    -- Draw owned equipment (5 slots total)
+    local owned_y = h - 190  -- Increased to accommodate taller slots
     love.graphics.setColor(DOS.BRIGHT_CYAN)
     love.graphics.setFont(Fonts.small)
-    love.graphics.printf("YOUR EQUIPMENT", 0, owned_y, w, "center")
+    love.graphics.printf("YOUR EQUIPMENT (5 SLOTS)", 0, owned_y, w, "center")
     
     owned_y = owned_y + 25
     
-    -- Weapon
-    if self.game_data.player_weapon then
-        local weapon_def = Items.getWeapon(self.game_data.player_weapon.id)
-        if weapon_def then
-            drawBox(20, owned_y, 150, 45, DOS.DARK_GRAY, DOS.DARK_GRAY)
-            love.graphics.setColor(DOS.WHITE)
-            love.graphics.setFont(Fonts.small)
-            love.graphics.printf("Weapon: " .. weapon_def.name, 25, owned_y + 5, 140, "left")
-            love.graphics.printf("Level: " .. self.game_data.player_weapon.level, 25, owned_y + 20, 140, "left")
-        end
-    else
-        drawBox(20, owned_y, 150, 45, DOS.DARK_GRAY, DOS.DARK_GRAY)
-        love.graphics.setColor(DOS.LIGHT_GRAY)
-        love.graphics.setFont(Fonts.small)
-        love.graphics.printf("[ NO WEAPON ]", 25, owned_y + 15, 140, "center")
-    end
+    -- Display 5 equipment slots (taller to fit descriptions)
+    local slot_width = 140
+    local slot_height = 85  -- Increased height for descriptions
+    local slot_spacing = 10
+    local total_width = (slot_width * 5) + (slot_spacing * 4)
+    local start_x = (w - total_width) / 2
     
-    -- Passives (max 3)
-    local passive_x = 180
-    for i = 1, 3 do
-        local passive = self.game_data.player_passives[i]
-        if passive then
-            local passive_def = Items.getPassive(passive.id)
-            if passive_def then
-                drawBox(passive_x, owned_y, 140, 45, DOS.DARK_GRAY, DOS.DARK_GRAY)
+    -- Store slot positions for click detection
+    self.equipment_slots = {}
+    
+    for i = 1, 5 do
+        local slot_x = start_x + (i - 1) * (slot_width + slot_spacing)
+        local item = (self.game_data.player_equipment or {})[i]
+        
+        -- Store slot info
+        self.equipment_slots[i] = {
+            x = slot_x,
+            y = owned_y,
+            width = slot_width,
+            height = slot_height,
+            item = item
+        }
+        
+        drawBox(slot_x, owned_y, slot_width, slot_height, DOS.DARK_GRAY, DOS.DARK_GRAY)
+        
+        if item then
+            -- Get item definition based on type
+            local item_def = nil
+            if item.type == "weapon" then
+                item_def = Items.getWeapon(item.id)
+            elseif item.type == "passive" then
+                item_def = Items.getPassive(item.id)
+            end
+            
+            if item_def then
+                -- Draw item name with rarity color
+                love.graphics.setColor(item.rarity.color)
+                love.graphics.setFont(Fonts.small)
+                love.graphics.printf(item_def.name, slot_x + 5, owned_y + 5, slot_width - 10, "left")
+                
+                -- Draw level
+                love.graphics.setColor(DOS.WHITE)
+                love.graphics.printf("Lv." .. item.level, slot_x + 5, owned_y + 20, slot_width - 10, "left")
+                
+                -- Draw description (always visible)
+                love.graphics.setColor(DOS.LIGHT_GRAY)
+                love.graphics.setFont(Fonts.small)
+                love.graphics.printf(item_def.description or "", slot_x + 5, owned_y + 35, slot_width - 10, "left")
+                
+                -- Draw sell button (X in top-right corner)
+                local sell_btn_size = 20
+                local sell_btn_x = slot_x + slot_width - sell_btn_size - 3
+                local sell_btn_y = owned_y + 3
+                
+                -- Store sell button position
+                self.equipment_slots[i].sell_button = {
+                    x = sell_btn_x,
+                    y = sell_btn_y,
+                    size = sell_btn_size
+                }
+                
+                -- Highlight if hovered
+                local is_hovered = (self.hovered_sell_button == i)
+                local btn_bg = is_hovered and DOS.RED or DOS.DARK_GRAY
+                drawBox(sell_btn_x, sell_btn_y, sell_btn_size, sell_btn_size, btn_bg, DOS.RED)
+                
+                -- Draw X
                 love.graphics.setColor(DOS.WHITE)
                 love.graphics.setFont(Fonts.small)
-                love.graphics.printf(passive_def.name, passive_x + 5, owned_y + 5, 130, "left")
-                love.graphics.printf("Lv." .. passive.level, passive_x + 5, owned_y + 20, 130, "left")
+                love.graphics.printf("X", sell_btn_x, sell_btn_y + 2, sell_btn_size, "center")
+                
+                -- Show sell value when hovering X
+                if is_hovered then
+                    local sell_value = math.floor(Items.getCost(item.type, item.rarity, item.level) * 0.5)
+                    love.graphics.setColor(DOS.YELLOW)
+                    love.graphics.printf("SELL: $" .. sell_value, slot_x + 5, owned_y + 68, slot_width - 10, "left")
+                end
             end
         else
-            drawBox(passive_x, owned_y, 140, 45, DOS.DARK_GRAY, DOS.DARK_GRAY)
             love.graphics.setColor(DOS.LIGHT_GRAY)
             love.graphics.setFont(Fonts.small)
-            love.graphics.printf("[ EMPTY ]", passive_x + 5, owned_y + 15, 130, "center")
+            love.graphics.printf("[ EMPTY ]", slot_x + 5, owned_y + 35, slot_width - 10, "center")
         end
-        passive_x = passive_x + 150
     end
     
     love.graphics.setColor(1, 1, 1, 1)
@@ -252,6 +311,22 @@ end
 
 function Shop:mousemoved(x, y)
     local w, h = love.graphics.getDimensions()
+    
+    -- Check equipment sell button hover
+    self.hovered_sell_button = nil
+    if self.equipment_slots then
+        for i, slot in ipairs(self.equipment_slots) do
+            if slot.item and slot.sell_button then
+                local btn = slot.sell_button
+                if x >= btn.x and x <= btn.x + btn.size and
+                   y >= btn.y and y <= btn.y + btn.size then
+                    self.hovered_sell_button = i
+                    break
+                end
+            end
+        end
+    end
+    
     local item_width = 140
     local item_height = 200
     local item_spacing = 15
@@ -276,18 +351,32 @@ end
 function Shop:mousepressed(x, y, button)
     local w, h = love.graphics.getDimensions()
     
+    if button ~= 1 then return end
+    
+    -- Check equipment sell buttons
+    if self.equipment_slots then
+        for i, slot in ipairs(self.equipment_slots) do
+            if slot.item and slot.sell_button then
+                local btn = slot.sell_button
+                if x >= btn.x and x <= btn.x + btn.size and
+                   y >= btn.y and y <= btn.y + btn.size then
+                    self:sellEquipment(i)
+                    return
+                end
+            end
+        end
+    end
+    
     -- Check close button
     local close_button_size = 40
     local close_button_x = w - close_button_size - 10
     local close_button_y = 10
     
-    if button == 1 and x >= close_button_x and x <= close_button_x + close_button_size and
+    if x >= close_button_x and x <= close_button_x + close_button_size and
        y >= close_button_y and y <= close_button_y + close_button_size then
         self:closeShop()
         return
     end
-    
-    if button ~= 1 then return end
     
     -- Check item selection
     local item_width = 140
@@ -327,38 +416,69 @@ function Shop:selectItem(item)
     print(string.format("Shop: Purchased %s for %d souls (before: %d, after: %d)", 
         item.display_name, item.cost, souls_before, self.game_data.souls))
     
-    -- Apply item
-    if item.type == "weapon" then
-        self.game_data.player_weapon = {
-            id = item.id,
-            level = item.level,
-            rarity = item.rarity
-        }
-    elseif item.type == "passive" then
+    -- Apply item (unified equipment system)
+    if item.type == "weapon" or item.type == "passive" then
+        -- Initialize equipment array if needed
+        if not self.game_data.player_equipment then
+            self.game_data.player_equipment = {}
+            print("Shop: Initialized empty player_equipment array")
+        end
+        
+        print(string.format("Shop: Purchasing %s (%s, level %d)", item.id, item.type, item.level))
+        
         -- Check if already equipped
         local found = false
-        for i, passive in ipairs(self.game_data.player_passives) do
-            if passive.id == item.id then
-                -- Upgrade
-                passive.level = passive.level + 1
+        for i, equipped in ipairs(self.game_data.player_equipment) do
+            if equipped.id == item.id then
+                -- Upgrade existing item
+                equipped.level = equipped.level + 1
                 found = true
+                print(string.format("Shop: Upgraded %s to level %d", item.id, equipped.level))
                 break
             end
         end
         
         if not found then
-            -- Add new passive (max 3)
-            if #self.game_data.player_passives < 3 then
-                table.insert(self.game_data.player_passives, {
-                    id = item.id,
-                    level = item.level,
-                    rarity = item.rarity
-                })
-            else
-                -- Refund if no room
-                self.game_data.souls = self.game_data.souls + item.cost
-                return
+            -- For weapons, replace existing weapon if one exists
+            if item.type == "weapon" then
+                for i, equipped in ipairs(self.game_data.player_equipment) do
+                    if equipped.type == "weapon" then
+                        -- Replace the weapon
+                        self.game_data.player_equipment[i] = {
+                            id = item.id,
+                            type = item.type,
+                            level = item.level,
+                            rarity = item.rarity
+                        }
+                        found = true
+                        break
+                    end
+                end
             end
+            
+            -- If not found/replaced, add as new item
+            if not found then
+                if #self.game_data.player_equipment < 5 then
+                    table.insert(self.game_data.player_equipment, {
+                        id = item.id,
+                        type = item.type,
+                        level = item.level,
+                        rarity = item.rarity
+                    })
+                    print(string.format("Shop: Added new %s to equipment (slot %d)", item.id, #self.game_data.player_equipment))
+                else
+                    -- Refund if no room
+                    self.game_data.souls = self.game_data.souls + item.cost
+                    print("Shop: No room for item, refunded")
+                    return
+                end
+            end
+        end
+        
+        -- Debug: Print current equipment
+        print(string.format("Shop: Total equipment slots: %d/5", #self.game_data.player_equipment))
+        for i, eq in ipairs(self.game_data.player_equipment) do
+            print(string.format("  Slot %d: %s (%s, level %d)", i, eq.id, eq.type, eq.level))
         end
     elseif item.type == "consumable" then
         -- Add consumable to inventory (will be used when returning to battle)
@@ -387,6 +507,33 @@ function Shop:selectItem(item)
             end
         end
     end
+end
+
+function Shop:sellEquipment(slot_index)
+    local item = self.game_data.player_equipment[slot_index]
+    if not item then return end
+    
+    -- Calculate sell value (50% of purchase price)
+    local sell_value = math.floor(Items.getCost(item.type, item.rarity, item.level) * 0.5)
+    
+    -- Add souls
+    self.game_data.souls = self.game_data.souls + sell_value
+    
+    -- Get item name for logging
+    local item_def = nil
+    if item.type == "weapon" then
+        item_def = Items.getWeapon(item.id)
+    elseif item.type == "passive" then
+        item_def = Items.getPassive(item.id)
+    end
+    local item_name = item_def and item_def.name or item.id
+    
+    print(string.format("Shop: Sold %s (level %d) for %d souls", item_name, item.level, sell_value))
+    
+    -- Remove from equipment
+    table.remove(self.game_data.player_equipment, slot_index)
+    
+    print(string.format("Shop: Equipment slots now: %d/5", #self.game_data.player_equipment))
 end
 
 function Shop:closeShop()

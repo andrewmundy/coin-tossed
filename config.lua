@@ -51,74 +51,59 @@ Config.POWER_METER = {
 -- ============================================================================
 -- BATTLE MODE DEFENSE METER
 -- ============================================================================
-Config.DEFENSE_METER = {
-    -- Zone definitions: position (0-1), size (percentage points), type, color, glow
+-- Real-time Attack Bar Configuration
+Config.ATTACK_BAR = {
+    -- Bar position and size (4px grid aligned)
+    -- Position is relative to screen: 0.5 = center, positive offset moves right/down
+    position = {
+        x_center = 0.5,      -- Horizontal center position (0.5 = screen center)
+        x_offset = 0,        -- Additional horizontal offset in pixels
+        y_from_bottom = 140, -- Distance from bottom of screen in pixels (35 * 4)
+        width = 260,         -- Bar width in pixels (65 * 4) - matches column_width
+        height = 28          -- Bar height in pixels (7 * 4) - changed from 30
+    },
+
+    -- Bar movement (always oscillating)
+    speed = 2.5, -- Base oscillation speed (default: 2.5)
+
+    -- Speed variation (prevents muscle memory)
+    -- Alternates between slow and fast ranges after each attack
+    speed_variation = {
+        slow_min = 0.8, -- Minimum speed multiplier for slow phase
+        slow_max = 1.0, -- Maximum speed multiplier for slow phase
+        fast_min = 1.0, -- Minimum speed multiplier for fast phase
+        fast_max = 1.2  -- Maximum speed multiplier for fast phase
+    },
+
+    -- Attack zone sizes (as decimals, must sum to 1.0)
+    -- Layout: Regular -> Heavy -> Regular -> Special -> Miss
     zones = {
-        {
-            type = "dodge",
-            position = 0.05, -- Start at beginning
-            size = 20,       -- 12% of bar (increased from 8%)
-            color = "heads", -- Uses heads color (yellow)
-            glow = false,    -- Enable glow effect
-            label = "DODGE"
-        },
-        {
-            type = "fail",
-            position = nil,  -- Auto-calculated (after dodge)
-            size = 5,        -- Larger gap (increased from 4%)
-            color = "tails", -- Red
-            glow = false,
-            label = nil      -- No label for fail zones
-        },
-        {
-            type = "block",
-            position = nil,                   -- Auto-calculated
-            size = 30,                        -- 20% of bar (increased from 15%)
-            color = "custom",                 -- Custom color (blue)
-            custom_color = { 0.3, 0.7, 1.0 }, -- Bright blue
-            glow = false,
-            label = "BLOCK"
-        },
-        {
-            type = "fail",
-            position = nil,
-            size = 5, -- Larger gap (increased from 4%)
-            color = "tails",
-            glow = false,
-            label = nil
-        },
-        {
-            type = "parry",
-            position = nil,
-            size = 15,      -- 15% of bar (increased from 10%)
-            color = "edge", -- Uses edge color (yellow)
-            glow = true,
-            label = "PARRY"
-        },
-        {
-            type = "fail",
-            position = nil, -- Remaining space
-            size = nil,     -- Auto-fill
-            color = "tails",
-            glow = false,
-            label = nil
-        }
+        regular_start = 0.35, -- 35% - Safe start zone (1.0x damage)
+        heavy = 0.35,         -- 25% - Heavy attack zone (1.5x damage)
+        regular_middle = 0.1, -- 10% - Buffer between heavy and special (1.0x damage)
+        special = 0.1,        -- 10% - Special attack zone (2.5x damage)
+        miss = 0.2            -- 20% - Miss zone (no attack, wasted turn)
     },
 
-    -- Passive bonuses affect zone sizes (multipliers)
-    bonus_scaling = {
-        parry = 100, -- parry_bonus * 100 added to parry size
-        block = 50,  -- block_bonus * 50 added to block size
-        dodge = 50   -- dodge_bonus * 50 added to dodge size
+    -- Zone labels (set to "" to hide a label)
+    labels = {
+        regular_start = "1x",
+        heavy = "1.5x",
+        regular_middle = "1x", -- Hidden - no label for middle regular zone
+        special = "2x",
+        miss = "0"
     },
 
-    -- Size clamps (min, max percentages)
-    size_limits = {
-        parry = { min = 5, max = 20 },  -- Increased from min=3, max=15
-        block = { min = 15, max = 35 }, -- Increased from min=10, max=30
-        dodge = { min = 8, max = 20 },  -- Increased from min=5, max=15
-        fail = { min = 5, max = 12 }    -- Increased from min=2, max=6
-    }
+    -- Damage multipliers for each attack type
+    damage_multipliers = {
+        regular = 1.0,
+        heavy = 1.5,
+        special = 2,
+        miss = 0.0
+    },
+
+    -- Animation settings
+    hop_duration = 0.3 -- How long the hop animation lasts when hitting a zone
 }
 
 -- ============================================================================
@@ -141,6 +126,101 @@ Config.BATTLE_SEQUENCES = {
     enemy_death_message_duration = 1.0, -- Time to show "ENEMY DEFEATED!" message
     enemy_death_fade_duration = 0.8,    -- Time for enemy to fade out
     delay_after_enemy_death = 0.5       -- Delay before transitioning to shop
+}
+
+-- ============================================================================
+-- BATTLE UI LAYOUT
+-- ============================================================================
+Config.BATTLE_UI = {
+    -- 4px Grid System: All values are multiples of 4 for visual consistency
+
+    -- UI Image Settings
+    use_image = true, -- Use the gameui.png image for UI
+    image_scale = 4,  -- Scale factor for the UI image (4x for pixel art)
+
+    -- Central column (all elements centered in this width)
+    column_width = 260, -- 65 * 4
+
+    -- Spacing between elements
+    spacing = {
+        top_margin = 300,              -- 75 * 4 (not used with new layout)
+        enemy_health_to_attack = 40,   -- 10 * 4
+        attack_to_player_health = 12,  -- 3 * 4 (changed from 10)
+        player_health_to_buttons = 12, -- 3 * 4 (changed from 10)
+        buttons_to_equipment = 28      -- 7 * 4 (changed from 30)
+    },
+
+    -- UI Image Mapping (pixel coordinates in the original image, will be scaled)
+    ui_map = {
+        -- Attack bar (top colored bar)
+        attack_bar = {
+            x = 0,      -- Left edge
+            y = 0,      -- Top edge
+            width = 64, -- Full width of image
+            height = 6  -- Height of the bar
+        },
+
+        -- Health bar (green bar) - ABOVE the circular buttons
+        health_bar = {
+            x = 0,
+            y = 12, -- Immediately below attack bar
+            width = 64,
+            height = 8
+        },
+
+        -- Circular action buttons (coordinates are CENTER of circle)
+        potion_button = {
+            x = 18,     -- Left circle center x
+            y = 41,     -- Circle center y (below health bar)
+            radius = 15 -- Circle radius
+        },
+
+        weapon_button = {
+            x = 54,     -- Right circle center x
+            y = 41,     -- Circle center y (same as potion)
+            radius = 15 -- Circle radius
+        },
+
+        -- Equipment slots (4 squares at bottom of UI image)
+        equipment_slots = {
+            x_start = 0,
+            y = 62, -- Y position of the bottom row in the UI image
+            slot_size = 10,
+            spacing = 5,
+            count = 5
+        }
+    },
+
+    -- Action buttons (circular buttons for potion and weapon)
+    action_buttons = {
+        size = 80,     -- 20 * 4
+        spacing = 20,  -- 5 * 4
+        icon_size = 20 -- 10 * 4
+    },
+
+    -- Equipment slots at bottom
+    equipment = {
+        slot_size = 48,     -- 12 * 4 (changed from 50)
+        spacing = 12,       -- 3 * 4 (changed from 10)
+        bottom_margin = 20, -- 5 * 4
+        visible_slots = 4   -- Number of slots to show (out of 5 total)
+    },
+
+    -- Health bars
+    health_bars = {
+        height = 24 -- 6 * 4
+    }
+}
+
+-- ============================================================================
+-- HEALTH POTION SETTINGS
+-- ============================================================================
+Config.HEALTH_POTION = {
+    base_cooldown = 8.0,                -- Base cooldown in seconds
+    cooldown_reduction_per_level = 1.0, -- Cooldown reduction per upgrade level
+    heal_amount_base = 30,              -- Base heal amount
+    heal_amount_per_level = 10,         -- Additional heal per level
+    max_level = 5                       -- Maximum upgrade level
 }
 
 -- ============================================================================

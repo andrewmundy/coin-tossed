@@ -16,9 +16,11 @@ function Player.new(x, y)
     self.max_stamina = 100
     self.stamina = self.max_stamina
     
-    -- Equipment
-    self.weapon = nil -- {id, level, rarity}
-    self.passives = {} -- Array of {id, level, rarity}, max 3
+    -- Equipment (unified system - 5 total slots for weapons and passives)
+    self.equipment = {} -- Array of {id, level, rarity, type}, max 5 slots
+    -- Legacy support for old save data
+    self.weapon = nil -- Will be migrated to equipment
+    self.passives = {} -- Will be migrated to equipment
     
     -- Active consumable effects
     self.active_effects = {
@@ -80,7 +82,24 @@ function Player:recalculateStats()
         max_souls_bonus = 0
     }
     
-    -- Apply passive effects
+    -- Apply equipment effects (passives only)
+    for _, item in ipairs(self.equipment) do
+        if item.type == "passive" then
+            local passive_def = Items.getPassive(item.id)
+            if passive_def and passive_def.effect then
+                local rarity_mult = item.rarity.price_multiplier or 1.0
+                local effect = passive_def.effect(item.level, rarity_mult)
+                
+                for key, value in pairs(effect) do
+                    if stats[key] then
+                        stats[key] = stats[key] + value
+                    end
+                end
+            end
+        end
+    end
+    
+    -- Legacy support: Apply old passives if they exist
     for _, passive in ipairs(self.passives) do
         local passive_def = Items.getPassive(passive.id)
         if passive_def and passive_def.effect then
@@ -135,10 +154,23 @@ function Player:updateConsumableEffects(dt)
     end
 end
 
+-- Get the first equipped weapon from equipment slots
+function Player:getWeapon()
+    -- Check new equipment system
+    for _, item in ipairs(self.equipment) do
+        if item.type == "weapon" then
+            return item
+        end
+    end
+    -- Fallback to legacy weapon slot
+    return self.weapon
+end
+
 function Player:canAttack()
-    if not self.weapon then return false end
+    local weapon = self:getWeapon()
+    if not weapon then return false end
     
-    local base_speed = Items.getAttackSpeed(self.weapon.id)
+    local base_speed = Items.getAttackSpeed(weapon.id)
     local speed_mult = 1.0 - self.calculated_stats.attack_speed_bonus
     
     -- Apply speed potion
@@ -159,15 +191,16 @@ end
 function Player:attack()
     if not self:canAttack() then return 0 end
     
-    if not self.weapon then return 0 end
+    local weapon = self:getWeapon()
+    if not weapon then return 0 end
     
-    local weapon_def = Items.getWeapon(self.weapon.id)
+    local weapon_def = Items.getWeapon(weapon.id)
     if not weapon_def then return 0 end
     
-    local damage = weapon_def.base_damage * self.weapon.level
+    local damage = weapon_def.base_damage * weapon.level
     
     -- Apply rarity multiplier
-    local rarity_mult = self.weapon.rarity.price_multiplier or 1.0
+    local rarity_mult = weapon.rarity.price_multiplier or 1.0
     damage = damage * rarity_mult
     
     -- Apply passive bonuses
@@ -199,7 +232,7 @@ function Player:attack()
     end
     
     -- Reset attack timer
-    local base_speed = Items.getAttackSpeed(self.weapon.id)
+    local base_speed = Items.getAttackSpeed(weapon.id)
     local speed_mult = 1.0 - self.calculated_stats.attack_speed_bonus
     
     if self.active_effects.speed_potion then
@@ -285,27 +318,44 @@ function Player:isDead()
     return self.health <= 0
 end
 
-function Player:equipWeapon(weapon_id, level, rarity)
-    self.weapon = {id = weapon_id, level = level, rarity = rarity}
-end
-
-function Player:equipPassive(passive_id, level, rarity)
-    -- Check if already equipped
-    for i, passive in ipairs(self.passives) do
-        if passive.id == passive_id then
-            -- Upgrade existing
-            passive.level = passive.level + 1
+-- New unified equipment system
+function Player:equipItem(item_id, item_type, level, rarity)
+    -- Check if item is already equipped
+    for i, item in ipairs(self.equipment) do
+        if item.id == item_id then
+            -- Upgrade existing item
+            item.level = item.level + 1
             return true
         end
     end
     
-    -- Add new passive (max 3)
-    if #self.passives < 3 then
-        table.insert(self.passives, {id = passive_id, level = level, rarity = rarity})
+    -- For weapons, replace existing weapon if one exists
+    if item_type == "weapon" then
+        for i, item in ipairs(self.equipment) do
+            if item.type == "weapon" then
+                -- Replace the weapon
+                self.equipment[i] = {id = item_id, type = item_type, level = level, rarity = rarity}
+                return true
+            end
+        end
+    end
+    
+    -- Add new item if there's space (max 5 slots)
+    if #self.equipment < 5 then
+        table.insert(self.equipment, {id = item_id, type = item_type, level = level, rarity = rarity})
         return true
     end
     
-    return false
+    return false -- No space available
+end
+
+-- Legacy methods for backwards compatibility
+function Player:equipWeapon(weapon_id, level, rarity)
+    return self:equipItem(weapon_id, "weapon", level, rarity)
+end
+
+function Player:equipPassive(passive_id, level, rarity)
+    return self:equipItem(passive_id, "passive", level, rarity)
 end
 
 function Player:useConsumable(consumable_id, level, rarity)

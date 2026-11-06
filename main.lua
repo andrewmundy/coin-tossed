@@ -111,6 +111,10 @@ function love.load()
         weapon_img:setFilter("nearest", "nearest")
     end
 
+    -- Load battle UI image
+    Images.battle_ui = love.graphics.newImage("assets/images/battle/gameui.png")
+    Images.battle_ui:setFilter("nearest", "nearest")
+
     -- Define glow colors for each gem
     Images.gemColors = {
         aquamarine = { 0.4, 0.9, 0.9 }, -- Cyan/turquoise

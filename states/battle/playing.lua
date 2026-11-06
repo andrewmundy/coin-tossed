@@ -1,9 +1,8 @@
--- Playing state - Battle Mode
+-- Playing state - Battle Mode (Real-Time Combat)
 local Player = require("entities.battle.player")
 local Enemy = require("entities.battle.enemy")
-local PowerMeter = require("entities.shared.powermeter")
+local AttackBar = require("entities.battle.attackbar")
 local HealthBar = require("ui.battle.healthbar")
--- StaminaBar removed (not used in battle mode)
 local Items = require("systems.battle.items")
 local ActionSequence = require("states.battle.actionsequence")
 local Config = require("config")
@@ -44,6 +43,17 @@ function Playing:enter(previous_state, game_data)
         self.boss_level = shop_data.boss_level or 1
         self.enemy_wave = shop_data.enemy_wave or 1
         self.enemy_index = shop_data.enemy_index or 1
+        -- Load equipment (new unified system)
+        self.player_equipment = shop_data.player_equipment or {}
+        -- Load health potion (separate, always equipped)
+        self.health_potion = shop_data.health_potion or {
+            id = "health_potion",
+            type = "consumable",
+            level = 1,
+            rarity = Items.RARITY.COMMON
+        }
+        self.health_potion_cooldown = 0
+        -- Legacy support (for old saves)
         self.player_weapon = shop_data.player_weapon
         self.player_passives = shop_data.player_passives or {}
         self.player_consumables = shop_data.player_consumables or {}
@@ -55,23 +65,38 @@ function Playing:enter(previous_state, game_data)
         self.boss_level = 1
         self.enemy_wave = 1
         self.enemy_index = 1
-        self.player_weapon = {
-            id = "sword",
-            level = 1,
-            rarity = Items.RARITY.COMMON
-        }
-        self.player_passives = {
+        -- Initialize with starting equipment (unified system)
+        self.player_equipment = {
             {
-                id = "shield",
+                id = "sword",
+                type = "weapon",
+                level = 1,
+                rarity = Items.RARITY.COMMON
+            },
+            {
+                id = "armor",
+                type = "passive",
                 level = 1,
                 rarity = Items.RARITY.COMMON
             },
             {
                 id = "boots",
+                type = "passive",
                 level = 1,
                 rarity = Items.RARITY.COMMON
             }
         }
+        -- Health potion is separate (always equipped, reusable)
+        self.health_potion = {
+            id = "health_potion",
+            type = "consumable",
+            level = 1,
+            rarity = Items.RARITY.COMMON
+        }
+        self.health_potion_cooldown = 0
+        -- Legacy support (for old save files)
+        self.player_weapon = nil
+        self.player_passives = {}
         self.player_consumables = {}
     end
 
@@ -79,12 +104,21 @@ function Playing:enter(previous_state, game_data)
     local w, h = love.graphics.getDimensions()
     self.player = Player.new(w * 0.25, h * 0.4)
 
-    -- Restore player equipment
+    -- Restore player equipment (new unified system)
+    print(string.format("Loading %d equipment items", #self.player_equipment))
+    for _, item in ipairs(self.player_equipment) do
+        print(string.format("  Equipping %s (type: %s, level: %d)", item.id, item.type, item.level))
+        self.player:equipItem(item.id, item.type, item.level, item.rarity)
+    end
+
+    -- Legacy support for old save data
     if self.player_weapon then
+        print(string.format("  Legacy weapon: %s", self.player_weapon.id))
         self.player:equipWeapon(self.player_weapon.id, self.player_weapon.level, self.player_weapon.rarity)
     end
 
     for _, passive in ipairs(self.player_passives) do
+        print(string.format("  Legacy passive: %s", passive.id))
         self.player:equipPassive(passive.id, passive.level, passive.rarity)
     end
 
@@ -97,28 +131,31 @@ function Playing:enter(previous_state, game_data)
     -- Recalculate stats to ensure calculated_stats is initialized
     self.player:recalculateStats()
 
-    -- Create defense meter (using power meter UI from coin mode)
-    -- Start paused so it doesn't animate until zones are set up
+    -- Create attack bar (always oscillating for real-time combat)
     -- Position at bottom for portrait footer layout
-    self.defense_meter = PowerMeter.new(w / 2 - 200, h - 140, 400, 30)
-    self.defense_meter:pause() -- Pause immediately to prevent animation during setup
-    self:updateDefenseMeter()
+    -- Create attack bar with position/size from config
+    local bar_config = Config.ATTACK_BAR.position
+    local bar_x = (w * bar_config.x_center) - (bar_config.width / 2) + bar_config.x_offset
+    local bar_y = h - bar_config.y_from_bottom
+    self.attack_bar = AttackBar.new(bar_x, bar_y, bar_config.width, bar_config.height)
 
     -- Spawn next enemy (always spawn when entering from shop)
     self:spawnNextEnemy()
 
-    -- Create health bar below defense meter (centered)
+    -- Create health bar below attack bar (centered)
     self.health_bar = HealthBar.new(w / 2 - 200, h - 100, 400, 20)
 
-    -- Stamina bar removed (not used in battle mode)
+    -- Real-time combat state
+    self.player_attack_cooldown = 0     -- Time until player can attack again
+    -- enemy_attack_timer is set by resetEnemyAttackTimer (called in spawnNextEnemy)
+    self.enemy_telegraph_active = false -- Visual warning before enemy attack
+    self.enemy_telegraph_timer = 0
 
-    -- Combat state
-    self.waiting_for_defense = false
-    self.player_attacking = false
-    self.combat_message = nil
-    self.combat_message_timer = 0
-    self.damage_display = nil -- {damage, weapon_name, is_player, target_is_enemy}
-    self.damage_display_timer = 0
+    -- Shake animations
+    self.player_shake_timer = 0
+    self.player_shake_intensity = 0
+    self.enemy_shake_timer = 0
+    self.enemy_shake_intensity = 0
 
     -- Enemy death animation
     self.enemy_death_timer = 0
@@ -130,6 +167,7 @@ function Playing:enter(previous_state, game_data)
     -- Game state
     self.paused = false
     self.settings_button_hovered = false
+    self.hovered_action_button = nil -- Track which action button is hovered ("potion", "weapon", or nil)
 end
 
 function Playing:spawnNextEnemy()
@@ -148,10 +186,40 @@ function Playing:spawnNextEnemy()
     end
 
     self.current_enemy = Enemy.new(w * 0.75, h * 0.4, enemy_type)
-    self.waiting_for_defense = false
 
-    -- Update defense meter when new enemy spawns
-    self:updateDefenseMeter()
+    -- Reset enemy attack timer
+    self:resetEnemyAttackTimer()
+
+    -- Resume attack bar when new enemy spawns
+    self.attack_bar.active = true
+end
+
+function Playing:resetEnemyAttackTimer()
+    if not self.current_enemy then return end
+    -- Enemy attacks based on their attack speed
+    local attack_interval = self.current_enemy.attack_speed or 3.0
+    self.enemy_attack_timer = attack_interval
+    self.enemy_telegraph_active = false
+    self.enemy_telegraph_timer = 0
+end
+
+function Playing:getPlayerAttackCooldown()
+    local weapon = self.player:getWeapon()
+    if not weapon then
+        return 1.0 -- Default cooldown if no weapon
+    end
+
+    local weapon_def = Items.getWeapon(weapon.id)
+    if not weapon_def then return 1.0 end
+
+    -- Map attack speed to cooldown duration
+    local speed_map = {
+        fast = 0.5,
+        medium = 1.0,
+        slow = 1.5
+    }
+
+    return speed_map[weapon_def.attack_speed] or 1.0
 end
 
 function Playing:update(dt)
@@ -160,28 +228,20 @@ function Playing:update(dt)
     -- Update entities
     self.player:update(dt)
     self.current_enemy:update(dt)
-    self.defense_meter:update(dt)
+    self.attack_bar:update(dt) -- Always oscillating
 
-    -- Update combat message timer
-    if self.combat_message_timer > 0 then
-        self.combat_message_timer = self.combat_message_timer - dt
-        if self.combat_message_timer <= 0 then
-            self.combat_message = nil
-        end
+    -- Update shake timers
+    if self.player_shake_timer > 0 then
+        self.player_shake_timer = self.player_shake_timer - dt
     end
 
-    -- Update damage display timer
-    if self.damage_display_timer > 0 then
-        self.damage_display_timer = self.damage_display_timer - dt
-        if self.damage_display_timer <= 0 then
-            self.damage_display = nil
-        end
+    if self.enemy_shake_timer > 0 then
+        self.enemy_shake_timer = self.enemy_shake_timer - dt
     end
 
     -- Update enemy death fade animation
     if self.enemy_death_timer > 0 then
         self.enemy_death_timer = self.enemy_death_timer - dt
-        -- Calculate fade progress (0 = fully visible, 1 = fully faded)
         local timing = Config.BATTLE_SEQUENCES
         self.enemy_death_fade = 1.0 - (self.enemy_death_timer / timing.enemy_death_fade_duration)
         self.enemy_death_fade = math.max(0, math.min(1, self.enemy_death_fade))
@@ -190,304 +250,161 @@ function Playing:update(dt)
     -- Update action sequence
     self.action_sequence:update(dt)
 
-    -- Enemy attack timing (only if not waiting for defense, not in attack sequence, and no active sequence)
-    if self.current_enemy:canAttack() and
-        not self.waiting_for_defense and
-        not self.player_attacking and
-        not self.action_sequence:isActive() then
-        -- Start attack warning - meter will cycle indefinitely until player selects defense
-        self.waiting_for_defense = true
-        self.defense_meter:reset()
-        self.defense_meter:resume()
-    end
+    -- Real-time combat updates (only when not in action sequence)
+    if not self.action_sequence:isActive() then
+        -- Update player attack cooldown
+        if self.player_attack_cooldown > 0 then
+            self.player_attack_cooldown = self.player_attack_cooldown - dt
+        end
 
-    -- Defense bar continues cycling - player must manually select defense
-    -- No automatic timeout - player has full control
+        -- Update health potion cooldown
+        if self.health_potion_cooldown > 0 then
+            self.health_potion_cooldown = self.health_potion_cooldown - dt
+        end
+
+        -- Update enemy attack timer
+        if self.enemy_attack_timer > 0 then
+            self.enemy_attack_timer = self.enemy_attack_timer - dt
+
+            -- Activate telegraph when 0.5s remaining
+            if self.enemy_attack_timer <= 0.5 and not self.enemy_telegraph_active then
+                self.enemy_telegraph_active = true
+                self.enemy_telegraph_timer = 0
+            end
+
+            -- Update telegraph timer
+            if self.enemy_telegraph_active then
+                self.enemy_telegraph_timer = self.enemy_telegraph_timer + dt
+            end
+
+            -- Enemy attacks when timer reaches zero
+            if self.enemy_attack_timer <= 0 then
+                self:enemyAttack()
+            end
+        end
+    end
 end
 
-function Playing:processDefense()
-    local defense_zone = self.defense_meter:hit()
-    self.defense_meter:pause()
-    self.waiting_for_defense = false
+-- Player initiates attack (called when spacebar pressed)
+function Playing:playerAttack()
+    print("Playing:playerAttack() called")
 
+    -- Check if player can attack (cooldown must be 0)
+    if self.player_attack_cooldown > 0 then
+        print("  Attack blocked: cooldown active (" .. self.player_attack_cooldown .. "s remaining)")
+        return -- Still on cooldown
+    end
+
+    local weapon = self.player:getWeapon()
+    print("  Weapon check: " .. (weapon and weapon.id or "NONE"))
+    if not weapon then
+        print("  Attack blocked: no weapon equipped")
+        print("  Player equipment slots: " .. #self.player.equipment)
+        for i, item in ipairs(self.player.equipment) do
+            print("    Slot " .. i .. ": " .. item.id .. " (" .. item.type .. ")")
+        end
+        return -- No weapon equipped
+    end
+
+    -- Check if enemy is already dead or dying
+    if not self.current_enemy or self.current_enemy.health <= 0 or self.enemy_death_timer > 0 then
+        return -- Enemy is dead or dying
+    end
+
+    -- Get attack type from current bar position
+    local attack_zone = self.attack_bar:getAttackType()
+    local attack_type = attack_zone.type
+    local damage_mult = attack_zone.damage_mult
+
+    -- Calculate damage with multiplier
+    local base_damage = self.player:attack()
+    local damage = math.floor(base_damage * damage_mult)
+
+    -- Deal damage to enemy
+    local killed = self.current_enemy:takeDamage(damage)
+    if killed then
+        self:onEnemyKilled()
+        return
+    end
+
+    -- Trigger enemy shake animation
+    self.enemy_shake_timer = 0.3
+    self.enemy_shake_intensity = 4
+
+    -- Set attack cooldown
+    self.player_attack_cooldown = self:getPlayerAttackCooldown()
+end
+
+-- Use health potion
+function Playing:useHealthPotion()
+    -- Check if potion is on cooldown
+    if self.health_potion_cooldown > 0 then
+        return -- Still on cooldown
+    end
+
+    -- Check if player is at full health
+    if self.player.health >= self.player.max_health then
+        return -- No need to heal
+    end
+
+    -- Get attack bar zone to determine healing multiplier
+    local zone = self.attack_bar:getAttackType()
+    local heal_mult = zone.damage_mult -- Use same multiplier as attacks (1x, 1.5x, 2x, or 0x for miss)
+
+    -- Get potion definition and base heal amount
+    local potion_def = Items.getConsumable(self.health_potion.id)
+    if not potion_def then return end
+
+    local rarity_mult = self.health_potion.rarity.price_multiplier or 1
+    local effect = potion_def.effect(self.health_potion.level, rarity_mult)
+
+    -- Apply multiplier from attack bar
+    local base_heal = effect.instant_heal
+    local heal_amount = math.floor(base_heal * heal_mult)
+
+    -- Set cooldown regardless of hit/miss
+    if potion_def.get_cooldown then
+        self.health_potion_cooldown = potion_def.get_cooldown(self.health_potion.level)
+    else
+        self.health_potion_cooldown = Config.HEALTH_POTION.base_cooldown
+    end
+
+    -- Heal player (even if 0 from miss)
+    if heal_amount > 0 then
+        self.player.health = math.min(self.player.health + heal_amount, self.player.max_health)
+        print(string.format("Used health potion! Healed %d HP (%.1fx multiplier). Cooldown: %.1fs",
+            heal_amount, heal_mult, self.health_potion_cooldown))
+    else
+        print("Health potion MISSED! No healing.")
+    end
+end
+
+-- Enemy attacks player (called automatically by timer)
+function Playing:enemyAttack()
     local enemy_damage = self.current_enemy.damage
 
-    -- Map power meter result to defense type
-    local defense_type = "fail" -- Default
-
-    -- Use defense_type from the zone if available, otherwise map from result
-    if defense_zone.defense_type then
-        defense_type = defense_zone.defense_type
-    elseif self.defense_meter.defense_zones then
-        -- Fallback: use defense_zones mapping
-        local hit_position = self.defense_meter.position
-        for _, def_zone in ipairs(self.defense_meter.defense_zones) do
-            if hit_position >= def_zone.start and hit_position < def_zone.stop then
-                defense_type = def_zone.type
-                break
-            end
-        end
-    else
-        -- Final fallback: map from power meter result
-        if defense_zone.result == "heads" then
-            defense_type = "parry"
-        elseif defense_zone.result == "edge" then
-            defense_type = "dodge"
-        elseif defense_zone.result == "tails" then
-            -- Check position to determine block vs fail
-            local zone_center = (defense_zone.start + defense_zone.stop) / 2
-            if zone_center < 0.5 then
-                defense_type = "block"
-            else
-                defense_type = "fail"
-            end
-        end
+    -- Deal damage to player
+    local killed = self.player:takeDamage(enemy_damage, "normal")
+    if killed then
+        self:onPlayerDeath()
+        return
     end
 
-    -- Get timing config
-    local timing = Config.BATTLE_SEQUENCES
+    -- Trigger player shake animation
+    self.player_shake_timer = 0.3
+    self.player_shake_intensity = 4
 
-    -- Build action sequence based on defense type
-    local sequence = {}
-    local weapon_def = self.player.weapon and Items.getWeapon(self.player.weapon.id)
-    local weapon_name = weapon_def and weapon_def.name or "Fists"
-
-    -- Build action sequence based on defense type
-    if defense_type == "parry" then
-        -- Step 1: Show defense result message
-        table.insert(sequence, {
-            duration = timing.defense_result_duration,
-            action = function()
-                self.combat_message = "PARRY SUCCESS!"
-                self.combat_message_timer = timing.defense_result_duration
-                self.player:onParry()
-            end
-        })
-
-        -- Step 2: Delay after defense result
-        table.insert(sequence, {
-            duration = timing.delay_after_defense_result,
-            action = function()
-                self.combat_message = nil
-            end
-        })
-
-        -- Step 3: Show parry counter-attack damage over enemy
-        table.insert(sequence, {
-            duration = timing.defense_effect_duration,
-            action = function()
-                local counter_damage = math.floor(enemy_damage * 0.5)
-                self.damage_display = {
-                    damage = counter_damage,
-                    weapon_name = "Parried with " .. weapon_name,
-                    is_player = true,
-                    target_is_enemy = true
-                }
-                self.damage_display_timer = timing.defense_effect_duration
-
-                local killed = self.current_enemy:takeDamage(counter_damage)
-                if killed then
-                    self.action_sequence:cancel()
-                    self:onEnemyKilled()
-                    return
-                end
-            end
-        })
-
-        -- Step 4: Delay before player attack
-        table.insert(sequence, {
-            duration = timing.delay_after_defense_effect,
-            action = function()
-                self.damage_display = nil
-            end
-        })
-    elseif defense_type == "block" then
-        -- Step 1: Show defense result message
-        table.insert(sequence, {
-            duration = timing.defense_result_duration,
-            action = function()
-                self.combat_message = "BLOCKED!"
-                self.combat_message_timer = timing.defense_result_duration
-            end
-        })
-
-        -- Step 2: Delay after defense result
-        table.insert(sequence, {
-            duration = timing.delay_after_defense_result,
-            action = function()
-                self.combat_message = nil
-            end
-        })
-
-        -- Step 3: Show block damage over player
-        table.insert(sequence, {
-            duration = timing.defense_effect_duration,
-            action = function()
-                local block_damage_reduction = self.player.calculated_stats.block_damage_reduction or 0
-                local small_damage = math.max(1, math.floor(enemy_damage * 0.10 * (1.0 - block_damage_reduction)))
-
-                self.damage_display = {
-                    damage = small_damage,
-                    weapon_name = "Blocked",
-                    is_player = false,
-                    target_is_enemy = false
-                }
-                self.damage_display_timer = timing.defense_effect_duration
-
-                local damage_taken = self.player:takeDamage(small_damage, "block")
-                if damage_taken then
-                    self.action_sequence:cancel()
-                    self:onPlayerDeath()
-                    return
-                end
-            end
-        })
-
-        -- Step 4: Delay before player attack
-        table.insert(sequence, {
-            duration = timing.delay_after_defense_effect,
-            action = function()
-                self.damage_display = nil
-            end
-        })
-    elseif defense_type == "dodge" then
-        -- Step 1: Show defense result message
-        table.insert(sequence, {
-            duration = timing.defense_result_duration,
-            action = function()
-                self.combat_message = "DODGED!"
-                self.combat_message_timer = timing.defense_result_duration
-            end
-        })
-
-        -- Step 2: Delay (no damage display for dodge)
-        table.insert(sequence, {
-            duration = timing.delay_after_defense_result + timing.delay_after_defense_effect,
-            action = function()
-                self.combat_message = nil
-            end
-        })
-    else -- fail
-        -- Step 1: Show defense result message
-        table.insert(sequence, {
-            duration = timing.defense_result_duration,
-            action = function()
-                self.combat_message = "FAILED DEFENSE!"
-                self.combat_message_timer = timing.defense_result_duration
-            end
-        })
-
-        -- Step 2: Delay after defense result
-        table.insert(sequence, {
-            duration = timing.delay_after_defense_result,
-            action = function()
-                self.combat_message = nil
-            end
-        })
-
-        -- Step 3: Show fail damage over player
-        table.insert(sequence, {
-            duration = timing.defense_effect_duration,
-            action = function()
-                self.damage_display = {
-                    damage = enemy_damage,
-                    weapon_name = "Failed Defense",
-                    is_player = false,
-                    target_is_enemy = false
-                }
-                self.damage_display_timer = timing.defense_effect_duration
-
-                local damage_taken = self.player:takeDamage(enemy_damage, "failed")
-                if damage_taken then
-                    self.action_sequence:cancel()
-                    self:onPlayerDeath()
-                    return
-                end
-            end
-        })
-
-        -- Step 4: Delay before player attack
-        table.insert(sequence, {
-            duration = timing.delay_after_defense_effect,
-            action = function()
-                self.damage_display = nil
-            end
-        })
-    end
-
-    -- Step 5: Player attacks
-    table.insert(sequence, {
-        duration = timing.player_attack_duration,
-        action = function()
-            self.player_attacking = true
-            if self.player.weapon then
-                local damage = self.player:attack()
-                if damage > 0 then
-                    self.damage_display = {
-                        damage = damage,
-                        weapon_name = weapon_name .. " Attack",
-                        is_player = true,
-                        target_is_enemy = true
-                    }
-                    self.damage_display_timer = timing.player_attack_duration
-
-                    local killed = self.current_enemy:takeDamage(damage)
-                    if killed then
-                        self.action_sequence:cancel()
-                        self:onEnemyKilled()
-                        return
-                    end
-                end
-            end
-        end
-    })
-
-    -- Step 6: Cleanup and reset for next cycle
-    table.insert(sequence, {
-        duration = timing.delay_after_player_attack,
-        action = function()
-            self.damage_display = nil
-            self.player_attacking = false
-            self.current_enemy.attack_timer = 0 -- Reset enemy timer to trigger next attack
-        end
-    })
-
-    -- Start the action sequence
-    self.action_sequence:start(sequence, function()
-        -- On complete callback (optional)
-    end)
+    -- Reset enemy attack timer and telegraph
+    self:resetEnemyAttackTimer()
 end
 
-function Playing:triggerEnemyAttack()
-    -- Enemy attacks immediately after player attack
-    self.player_attacking = false
-
-    -- Enemy attacks player (this happens immediately, no defense phase)
-    local enemy_damage = self.current_enemy:attack()
-    if enemy_damage > 0 then
-        -- Show enemy damage display over player (is_player = false means enemy attack, displayed over player)
-        self.damage_display = {
-            damage = enemy_damage,
-            weapon_name = self.current_enemy.name .. " Attack",
-            is_player = false,      -- Enemy attack
-            target_is_enemy = false -- Displayed over player
-        }
-        self.damage_display_timer = 1.5
-
-        -- Apply damage to player (no defense for this immediate counter-attack)
-        local damage_taken = self.player:takeDamage(enemy_damage, "failed")
-        if damage_taken then
-            self:onPlayerDeath()
-            return
-        end
-    end
-
-    -- Reset enemy attack timer - when it reaches attack_speed, will trigger defense phase
-    self.current_enemy.attack_timer = 0
-end
+-- OLD triggerEnemyAttack function removed - using real-time combat now
 
 function Playing:onEnemyKilled()
     self.player:onKill()
+
+    -- Pause attack bar during enemy death sequence
+    self.attack_bar.active = false
 
     -- Award souls
     local souls_earned = 100 -- Base souls for first enemy
@@ -585,6 +502,7 @@ end
 
 function Playing:draw()
     local w, h = love.graphics.getDimensions()
+    local ui = Config.BATTLE_UI
 
     -- Draw background
     if Shaders and Shaders.background then
@@ -600,212 +518,565 @@ function Playing:draw()
         love.graphics.rectangle("fill", 0, 0, w, h)
     end
 
-    -- Draw player
-    self.player:draw()
+    -- Calculate centered column position
+    local center_x = w / 2
+    local column_left = center_x - ui.column_width / 2
 
-    -- Draw enemy with fade effect during death animation
+    -- Calculate vertical positions for UI elements (4px grid system)
+    -- 1. Enemy health bar at very top with small margin
+    local enemy_health_y = 32 -- 8 * 4 (aligned to 4px grid)
+    local enemy_health_bar_x = column_left
+
+    -- 2. Enemy sprite below health bar (needs space for the sprite)
+    local enemy_sprite_y = enemy_health_y + ui.health_bars.height + 120 -- 120 = 30 * 4
+
+    -- 3. Continue layout from below enemy sprite (enemy sprite is ~100px tall at scale 3)
+    local current_y = enemy_sprite_y + 100 + ui.spacing.enemy_health_to_attack -- 100 = 25 * 4
+
+    -- 3. Attack bar
+    local attack_bar_y = current_y
+    current_y = current_y + Config.ATTACK_BAR.position.height + ui.spacing.attack_to_player_health
+
+    -- 4. Player health bar
+    local player_health_y = current_y
+    current_y = current_y + ui.health_bars.height + ui.spacing.player_health_to_buttons
+
+    -- 5. Action buttons (centered horizontally in column)
+    local button_y = current_y
+    local button_size = ui.action_buttons.size
+    local button_spacing = ui.action_buttons.spacing
+    local total_button_width = (button_size * 2) + button_spacing
+    local buttons_left = center_x - total_button_width / 2
+    local potion_button_x = buttons_left
+    local weapon_button_x = buttons_left + button_size + button_spacing
+    current_y = current_y + button_size + ui.spacing.buttons_to_equipment
+
+    -- 6. Equipment slots at bottom
+    local equipment_slot_size = ui.equipment.slot_size
+    local equipment_spacing = ui.equipment.spacing
+    local num_slots = ui.equipment.visible_slots
+    local total_equipment_width = (equipment_slot_size * num_slots) + (equipment_spacing * (num_slots - 1))
+    local equipment_left = center_x - total_equipment_width / 2
+    local equipment_y = h - ui.equipment.bottom_margin - equipment_slot_size
+
+    -- ========== Draw Enemy ==========
+    love.graphics.push()
+
+    -- Apply shake effect when taking damage
+    if self.enemy_shake_timer > 0 then
+        local shake_x = (math.random() - 0.5) * self.enemy_shake_intensity
+        local shake_y = (math.random() - 0.5) * self.enemy_shake_intensity
+        love.graphics.translate(shake_x, shake_y)
+    end
+
+    -- Apply death fade effect
     if self.enemy_death_fade > 0 then
-        -- Apply fade and flash effects during death
-        love.graphics.push()
-
-        -- Calculate enemy position (same as in enemy:draw)
-        local enemy_x = w * 0.5
-        local enemy_y = h * 0.35
-
         -- Flash effect (makes enemy flash white before fading)
         if self.enemy_death_fade < 0.3 then
-            -- Brief white flash
             love.graphics.setColor(1, 1, 1, 1)
         else
-            -- Fade out effect
             local alpha = 1.0 - self.enemy_death_fade
             love.graphics.setColor(1, 1, 1, alpha)
         end
 
         -- Scale enemy down slightly as it fades
         local scale = 1.0 - (self.enemy_death_fade * 0.3)
-        love.graphics.translate(enemy_x, enemy_y)
+        love.graphics.translate(center_x, enemy_sprite_y)
         love.graphics.scale(scale, scale)
-        love.graphics.translate(-enemy_x, -enemy_y)
+        love.graphics.translate(-center_x, -enemy_sprite_y)
 
-        self.current_enemy:draw()
-        love.graphics.pop()
+        self:drawEnemySprite(center_x, enemy_sprite_y)
         love.graphics.setColor(1, 1, 1, 1)
     else
-        -- Normal drawing
-        self.current_enemy:draw()
+        self:drawEnemySprite(center_x, enemy_sprite_y)
     end
 
-    -- Draw health bar
-    self.health_bar:draw(self.player.health, self.player.max_health)
+    love.graphics.pop()
 
-    -- Draw defense meter (only when waiting for defense)
-    if self.waiting_for_defense then
-        -- Draw zone labels on the meter
-        local meter_x = self.defense_meter.x
-        local meter_y = self.defense_meter.y
-        local meter_w = self.defense_meter.width
-        local meter_h = self.defense_meter.height
-
-        -- Draw the power meter
-        self.defense_meter:draw()
-
-        -- Draw defense zone labels (skip fail zones - red color is enough)
-        if self.defense_meter.defense_zones then
-            for _, zone in ipairs(self.defense_meter.defense_zones) do
-                -- Skip fail zones - don't draw labels for them
-                if zone.type == "fail" then
-                    goto continue
-                end
-
-                local zone_x = meter_x + zone.start * meter_w
-                local zone_w = (zone.stop - zone.start) * meter_w
-                local label = zone.type:upper()
-
-                love.graphics.setColor(DOS.BLACK)
-                love.graphics.setFont(Fonts.small)
-                love.graphics.printf(label, zone_x, meter_y + meter_h / 2 - 6, zone_w, "center")
-
-                ::continue::
-            end
-        end
-
-        -- Draw warning text above footer
-        love.graphics.setColor(DOS.BRIGHT_RED)
-        love.graphics.setFont(Fonts.medium)
-        love.graphics.printf("ENEMY ATTACKING!", 0, h - 250, w, "center")
-        love.graphics.setColor(DOS.WHITE)
-        love.graphics.setFont(Fonts.small)
-        love.graphics.printf("Click meter or press SPACE to select defense", 0, h - 220, w, "center")
+    -- ========== Draw Enemy Health Bar ==========
+    love.graphics.push()
+    if self.enemy_shake_timer > 0 then
+        local shake_x = (math.random() - 0.5) * self.enemy_shake_intensity
+        local shake_y = (math.random() - 0.5) * self.enemy_shake_intensity
+        love.graphics.translate(shake_x, shake_y)
     end
+    self:drawHealthBar(enemy_health_bar_x, enemy_health_y, ui.column_width, ui.health_bars.height,
+        self.current_enemy.health, self.current_enemy.max_health, DOS.RED)
+    love.graphics.pop()
 
-    -- Draw combat message
-    if self.combat_message then
-        local alpha = math.min(1, self.combat_message_timer / 0.3)
-        love.graphics.setColor(1, 1, 1, alpha)
-        love.graphics.setFont(Fonts.xlarge)
-        love.graphics.printf(self.combat_message, 0, h / 2 - 30, w, "center")
-    end
-
-    -- Draw damage display with black background
-    if self.damage_display then
-        local alpha = math.min(1, self.damage_display_timer / 1.5)
-        local display = self.damage_display
-
-        -- Position based on target (where damage is shown)
-        -- Enemy damage shows over enemy (center), player damage shows in footer area
-        local display_y = display.target_is_enemy and h * 0.25 or h * 0.60
-        local display_x = w * 0.5
-
-        -- Color based on attacker (green for player, red for enemy)
-        local text_color = display.is_player and DOS.BRIGHT_GREEN or DOS.BRIGHT_RED
-
-        -- Measure text for background sizing
-        love.graphics.setFont(Fonts.xlarge)
-        local damage_text = "-" .. display.damage
-        local damage_width = Fonts.xlarge:getWidth(damage_text)
-        local damage_height = Fonts.xlarge:getHeight()
-
-        love.graphics.setFont(Fonts.medium)
-        local weapon_text = display.weapon_name
-        local weapon_width = Fonts.medium:getWidth(weapon_text)
-        local weapon_height = Fonts.medium:getHeight()
-
-        -- Calculate background box dimensions
-        local max_width = math.max(damage_width, weapon_width) + 30
-        local total_height = damage_height + weapon_height + 20
-        local box_x = display_x - max_width / 2
-        local box_y = display_y - 25
-
-        -- Draw black background box
-        love.graphics.setColor(0, 0, 0, alpha * 0.85)
-        love.graphics.rectangle("fill", box_x, box_y, max_width, total_height)
-
-        -- Draw colored border
-        love.graphics.setColor(text_color[1], text_color[2], text_color[3], alpha * 0.6)
-        love.graphics.setLineWidth(2)
-        love.graphics.rectangle("line", box_x, box_y, max_width, total_height)
-
-        -- Draw damage number
-        love.graphics.setColor(text_color[1], text_color[2], text_color[3], alpha)
-        love.graphics.setFont(Fonts.xlarge)
-        love.graphics.printf(damage_text, display_x - damage_width / 2, display_y - 20, damage_width, "center")
-
-        -- Draw weapon name
-        love.graphics.setColor(DOS.WHITE[1], DOS.WHITE[2], DOS.WHITE[3], alpha * 0.9)
-        love.graphics.setFont(Fonts.medium)
-        love.graphics.printf(weapon_text, display_x - weapon_width / 2, display_y + 20, weapon_width, "center")
-    end
-
-    -- Draw souls display in box below health bar
-    local box_y = h - 70
-    local box_height = 30
-    local souls_box_x = w / 2 - 200
-    local souls_box_width = 195
-
-    -- Souls box background
-    love.graphics.setColor(DOS.DARK_GRAY)
-    love.graphics.rectangle("fill", souls_box_x, box_y, souls_box_width, box_height)
-
-    -- Souls box border
-    love.graphics.setColor(DOS.BORDER)
-    love.graphics.setLineWidth(2)
-    love.graphics.rectangle("line", souls_box_x, box_y, souls_box_width, box_height)
-
-    -- Souls text
-    love.graphics.setColor(DOS.GREEN)
-    love.graphics.setFont(Fonts.small)
-    love.graphics.printf("SOULS: " .. math.floor(self.souls), souls_box_x + 10, box_y + 8, souls_box_width - 20, "left")
-
-    -- Draw wave/boss info at top center for portrait layout
+    -- Draw wave/boss info at very top above enemy health bar
     love.graphics.setColor(DOS.LIGHT_GRAY)
-    love.graphics.setFont(Fonts.medium)
+    love.graphics.setFont(Fonts.small)
     if self.current_enemy.is_boss then
-        love.graphics.printf("BOSS " .. self.boss_level, 0, 20, w, "center")
+        love.graphics.printf("Wave " .. self.enemy_wave .. " - Enemy " .. self.enemy_index,
+            column_left, 8, ui.column_width, "center")
     else
-        love.graphics.printf("Wave " .. self.enemy_wave .. " - Enemy " .. self.enemy_index, 0, 20, w, "center")
+        love.graphics.printf("Wave " .. self.enemy_wave .. " - Enemy " .. self.enemy_index,
+            column_left, 8, ui.column_width, "center")
     end
 
-    -- Draw weapon info in box below health bar
-    local weapon_box_x = w / 2 + 5
-    local weapon_box_width = 195
+    -- ========== Draw Player UI ==========
+    if ui.use_image and Images.battle_ui then
+        self:drawImageBasedUI(center_x, attack_bar_y)
+    else
+        -- Fallback to programmatic UI
+        -- ========== Draw Attack Bar ==========
+        local can_attack = self.player_attack_cooldown <= 0
+        -- Temporarily update attack bar position for drawing
+        local original_attack_x = self.attack_bar.x
+        local original_attack_y = self.attack_bar.y
+        self.attack_bar.x = column_left
+        self.attack_bar.y = attack_bar_y
+        self.attack_bar.width = ui.column_width
+        self.attack_bar:draw(can_attack)
+        -- Restore original position
+        self.attack_bar.x = original_attack_x
+        self.attack_bar.y = original_attack_y
 
-    -- Weapon box background
+        -- ========== Draw Player Health Bar ==========
+        love.graphics.push()
+        if self.player_shake_timer > 0 then
+            local shake_x = (math.random() - 0.5) * self.player_shake_intensity
+            local shake_y = (math.random() - 0.5) * self.player_shake_intensity
+            love.graphics.translate(shake_x, shake_y)
+        end
+        self:drawHealthBar(column_left, player_health_y, ui.column_width, ui.health_bars.height,
+            self.player.health, self.player.max_health, DOS.BRIGHT_GREEN)
+        love.graphics.pop()
+
+        -- ========== Draw Action Buttons ==========
+        -- Health Potion Button (left)
+        self:drawActionButton(potion_button_x, button_y, button_size, "potion")
+
+        -- Weapon Button (right)
+        self:drawActionButton(weapon_button_x, button_y, button_size, "weapon")
+
+        -- ========== Draw Equipment Slots ==========
+        self:drawEquipmentSlots(equipment_left, equipment_y, equipment_slot_size, equipment_spacing)
+
+        -- ========== Draw Souls Display ==========
+        love.graphics.setColor(DOS.GREEN)
+        love.graphics.setFont(Fonts.small)
+        love.graphics.printf("SOULS: " .. math.floor(self.souls),
+            column_left, equipment_y - 25, ui.column_width, "center")
+    end
+
+    love.graphics.setColor(1, 1, 1, 1)
+end
+
+-- Helper function to draw enemy sprite (centered)
+function Playing:drawEnemySprite(x, y)
+    if self.current_enemy and self.current_enemy.image then
+        local img = self.current_enemy.image
+        local img_w = img:getWidth()
+        local img_h = img:getHeight()
+        local scale = 3 -- Standard scale for enemies
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(img, x, y, 0, scale, scale, img_w / 2, img_h / 2)
+    end
+end
+
+-- Helper function to draw health bars
+function Playing:drawHealthBar(x, y, width, height, current_health, max_health, fill_color)
+    -- Background
     love.graphics.setColor(DOS.DARK_GRAY)
-    love.graphics.rectangle("fill", weapon_box_x, box_y, weapon_box_width, box_height)
+    love.graphics.rectangle("fill", x, y, width, height)
 
-    -- Weapon box border
+    -- Health fill
+    local health_percent = math.max(0, current_health / max_health)
+    love.graphics.setColor(fill_color)
+    love.graphics.rectangle("fill", x + 2, y + 2, (width - 4) * health_percent, height - 4)
+
+    -- Border
     love.graphics.setColor(DOS.BORDER)
     love.graphics.setLineWidth(2)
-    love.graphics.rectangle("line", weapon_box_x, box_y, weapon_box_width, box_height)
+    love.graphics.rectangle("line", x, y, width, height)
 
-    -- Weapon text and icon
-    if self.player.weapon then
-        local weapon_def = Items.getWeapon(self.player.weapon.id)
-        if weapon_def then
-            -- Draw weapon icon if available
-            local icon_x = weapon_box_x + 8
-            local icon_y = box_y + box_height / 2
-            if weapon_def.image and Images.battle_weapons and Images.battle_weapons[weapon_def.image] then
+    -- Health text
+    love.graphics.setColor(DOS.WHITE)
+    love.graphics.setFont(Fonts.small)
+    love.graphics.printf(math.floor(current_health) .. "/" .. max_health, x, y + 4, width, "center")
+end
+
+-- Helper function to draw action buttons (circular)
+function Playing:drawActionButton(x, y, size, button_type)
+    local center_x = x + size / 2
+    local center_y = y + size / 2
+    local radius = size / 2
+
+    -- Check hover state
+    local is_hovered = self.hovered_action_button == button_type
+    local is_disabled = false
+    local cooldown_percent = 0
+
+    if button_type == "potion" then
+        is_disabled = self.health_potion_cooldown > 0 or self.player.health >= self.player.max_health
+        if self.health_potion_cooldown > 0 then
+            local potion_def = Items.getConsumable("health_potion")
+            local max_cooldown = potion_def.get_cooldown(self.health_potion.level)
+            cooldown_percent = 1 - (self.health_potion_cooldown / max_cooldown)
+        end
+    elseif button_type == "weapon" then
+        is_disabled = self.player_attack_cooldown > 0
+        if self.player_attack_cooldown > 0 then
+            local max_cooldown = self:getPlayerAttackCooldown()
+            cooldown_percent = 1 - (self.player_attack_cooldown / max_cooldown)
+        end
+    end
+
+    -- Draw circular background
+    if is_disabled then
+        love.graphics.setColor(DOS.DARK_GRAY)
+    elseif is_hovered then
+        love.graphics.setColor(DOS.BRIGHT_CYAN)
+    else
+        love.graphics.setColor(DOS.LIGHT_GRAY)
+    end
+    love.graphics.circle("fill", center_x, center_y, radius)
+
+    -- Draw cooldown overlay (arc)
+    if cooldown_percent > 0 and cooldown_percent < 1 then
+        love.graphics.setColor(0, 0, 0, 0.7)
+        -- Draw partial arc to show cooldown
+        local segments = 32
+        local angle_start = -math.pi / 2 -- Start at top
+        local angle_end = angle_start + (2 * math.pi * (1 - cooldown_percent))
+        love.graphics.arc("fill", center_x, center_y, radius, angle_start, angle_end, segments)
+    end
+
+    -- Draw border
+    love.graphics.setColor(DOS.BLACK)
+    love.graphics.setLineWidth(3)
+    love.graphics.circle("line", center_x, center_y, radius)
+
+    -- Draw icon
+    local icon_size = Config.BATTLE_UI.action_buttons.icon_size
+    if button_type == "potion" then
+        -- Draw health potion icon (simple flask shape)
+        love.graphics.setColor(DOS.RED)
+        love.graphics.rectangle("fill", center_x - 8, center_y - 6, 16, 16)
+        love.graphics.setColor(DOS.WHITE)
+        love.graphics.rectangle("fill", center_x - 4, center_y - 10, 8, 4)
+    elseif button_type == "weapon" then
+        -- Draw weapon icon
+        local weapon = self.player:getWeapon()
+        if weapon then
+            local weapon_def = Items.getWeapon(weapon.id)
+            if weapon_def and weapon_def.image and Images.battle_weapons and Images.battle_weapons[weapon_def.image] then
                 love.graphics.setColor(1, 1, 1, 1)
                 local weapon_img = Images.battle_weapons[weapon_def.image]
                 local img_w = weapon_img:getWidth()
                 local img_h = weapon_img:getHeight()
-                local scale = math.min(20 / img_w, 20 / img_h) -- Fit within 20x20
-                love.graphics.draw(weapon_img, icon_x, icon_y, 0, scale, scale, 0, img_h / 2)
+                local scale = math.min(icon_size / img_w, icon_size / img_h)
+                love.graphics.draw(weapon_img, center_x, center_y, 0, scale, scale, img_w / 2, img_h / 2)
             end
+        end
+    end
 
-            -- Draw weapon name
+    love.graphics.setColor(1, 1, 1, 1)
+end
+
+-- Helper function to draw equipment slots
+function Playing:drawEquipmentSlots(x, y, slot_size, spacing)
+    local num_slots = Config.BATTLE_UI.equipment.visible_slots
+
+    for i = 1, num_slots do
+        local slot_x = x + (i - 1) * (slot_size + spacing)
+        local equipment_item = self.player.equipment[i]
+
+        -- Draw slot background
+        if equipment_item then
+            love.graphics.setColor(DOS.DARK_GRAY)
+        else
+            love.graphics.setColor(0.2, 0.2, 0.2, 1)
+        end
+        love.graphics.rectangle("fill", slot_x, y, slot_size, slot_size)
+
+        -- Draw slot border
+        love.graphics.setColor(DOS.BORDER)
+        love.graphics.setLineWidth(2)
+        love.graphics.rectangle("line", slot_x, y, slot_size, slot_size)
+
+        -- Draw equipment item if present
+        if equipment_item then
+            -- Draw item icon (simplified - just show first letter)
             love.graphics.setColor(DOS.BRIGHT_CYAN)
             love.graphics.setFont(Fonts.small)
-            love.graphics.printf(weapon_def.name .. " (Lv." .. self.player.weapon.level .. ")",
-                weapon_box_x + 35, box_y + 8, weapon_box_width - 45, "left")
+            local item_name = ""
+            if equipment_item.type == "weapon" then
+                local weapon_def = Items.getWeapon(equipment_item.id)
+                if weapon_def then item_name = weapon_def.name:sub(1, 1) end
+            elseif equipment_item.type == "passive" then
+                local passive_def = Items.getPassive(equipment_item.id)
+                if passive_def then item_name = passive_def.name:sub(1, 1) end
+            end
+            love.graphics.printf(item_name, slot_x, y + slot_size / 2 - 6, slot_size, "center")
         end
-    else
-        love.graphics.setColor(DOS.LIGHT_GRAY)
-        love.graphics.setFont(Fonts.small)
-        love.graphics.printf("No Weapon", weapon_box_x + 10, box_y + 8, weapon_box_width - 20, "left")
     end
+
+    love.graphics.setColor(1, 1, 1, 1)
+end
+
+-- Draw dynamic attack/power bar with chunky pixel art styling
+function Playing:drawDynamicAttackBar(x, y, width, height, show_indicator)
+    -- Drop shadow (bottom/right offset for 3D depth)
+    love.graphics.setColor(0, 0, 0, 0.5)
+    love.graphics.rectangle("fill", x + 4, y + 4, width, height)
+
+    -- Main background
+    love.graphics.setColor(DOS.DARK_GRAY)
+    love.graphics.rectangle("fill", x, y, width, height)
+
+    -- Draw zones with chunky styling
+    for _, zone in ipairs(self.attack_bar.zones) do
+        local zone_x = x + zone.start * width
+        local zone_width = (zone.stop - zone.start) * width
+
+        -- Apply hop offset if this zone was just hit
+        local y_offset = 0
+        if zone == self.attack_bar.last_hit_zone and self.attack_bar.hop_timer > 0 then
+            y_offset = -self.attack_bar.zone_hop_offset
+        end
+
+        -- Zone background
+        love.graphics.setColor(zone.color)
+        love.graphics.rectangle("fill", zone_x + 3, y + 3 + y_offset, zone_width - 6, height - 6)
+
+        -- Top highlight (for 3D bevel effect)
+        love.graphics.setColor(1, 1, 1, 0.4)
+        love.graphics.rectangle("fill", zone_x + 3, y + 3 + y_offset, zone_width - 6, 3)
+
+        -- Left highlight
+        love.graphics.rectangle("fill", zone_x + 3, y + 3 + y_offset, 3, height - 6)
+
+        -- Bottom shadow (for 3D bevel effect)
+        love.graphics.setColor(0, 0, 0, 0.4)
+        love.graphics.rectangle("fill", zone_x + 3, y + height - 6 + y_offset, zone_width - 6, 3)
+
+        -- Right shadow
+        love.graphics.rectangle("fill", zone_x + zone_width - 6, y + 3 + y_offset, 3, height - 6)
+
+        -- Zone border
+        love.graphics.setColor(DOS.BLACK)
+        love.graphics.setLineWidth(1)
+        love.graphics.rectangle("line", zone_x + 3, y + 3 + y_offset, zone_width - 6, height - 6)
+
+        -- Zone label
+        if zone.label and zone.label ~= "" then
+            love.graphics.setColor(DOS.BLACK)
+            love.graphics.setFont(Fonts.small)
+            love.graphics.printf(zone.label, zone_x + 3, y + height / 2 - 6 + y_offset, zone_width - 6, "center")
+        end
+    end
+
+    -- Chunky outer border (3px thick)
+    love.graphics.setColor(DOS.BLACK)
+    love.graphics.setLineWidth(3)
+    love.graphics.rectangle("line", x, y, width, height)
+
+    -- Inner highlight border (top-left, for extra chunkiness)
+    love.graphics.setColor(1, 1, 1, 0.3)
+    love.graphics.setLineWidth(2)
+    love.graphics.line(x + 2, y + 2, x + width - 2, y + 2)  -- Top
+    love.graphics.line(x + 2, y + 2, x + 2, y + height - 2) -- Left
+
+    -- Moving indicator (only if show_indicator is true)
+    if self.attack_bar.active and show_indicator then
+        local indicator_x = x + self.attack_bar.position * width
+
+        -- Indicator shadow
+        love.graphics.setColor(0, 0, 0, 0.6)
+        love.graphics.setLineWidth(5)
+        love.graphics.line(indicator_x + 2, y, indicator_x + 2, y + height)
+
+        -- Indicator line (chunky)
+        love.graphics.setColor(DOS.WHITE)
+        love.graphics.setLineWidth(4)
+        love.graphics.line(indicator_x, y, indicator_x, y + height)
+
+        -- Triangle shadow
+        local tri_size = 10
+        love.graphics.setColor(0, 0, 0, 0.6)
+        love.graphics.polygon("fill",
+            indicator_x + 2, y - tri_size + 2,
+            indicator_x - tri_size + 2, y + 2,
+            indicator_x + tri_size + 2, y + 2)
+
+        -- Triangle indicator
+        love.graphics.setColor(DOS.WHITE)
+        love.graphics.polygon("fill",
+            indicator_x, y - tri_size,
+            indicator_x - tri_size, y,
+            indicator_x + tri_size, y)
+
+        -- Triangle highlight (top edge)
+        love.graphics.setColor(1, 1, 1, 0.6)
+        love.graphics.setLineWidth(2)
+        love.graphics.line(indicator_x - tri_size, y, indicator_x, y - tri_size)
+    end
+
+    -- Hit feedback flash
+    if self.attack_bar.hit_timer > 0 and self.attack_bar.last_hit_zone then
+        local alpha = math.min(1, self.attack_bar.hit_timer / 0.2)
+        local zone_x = x + self.attack_bar.last_hit_zone.start * width
+        local zone_width = (self.attack_bar.last_hit_zone.stop - self.attack_bar.last_hit_zone.start) * width
+
+        love.graphics.setColor(1, 1, 1, alpha * 0.8)
+        love.graphics.setLineWidth(5)
+        love.graphics.rectangle("line", zone_x, y, zone_width, height)
+    end
+
+    love.graphics.setColor(1, 1, 1, 1)
+end
+
+-- Draw the image-based UI
+function Playing:drawImageBasedUI(center_x, ui_top_y)
+    local ui = Config.BATTLE_UI
+    local scale = ui.image_scale
+    local img = Images.battle_ui
+    local img_w = img:getWidth() * scale
+    local img_h = img:getHeight() * scale
+
+    -- Calculate UI position (centered horizontally)
+    local ui_x = center_x - img_w / 2
+    local ui_y = ui_top_y
+
+    -- Draw the base UI image
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(img, ui_x, ui_y, 0, scale, scale)
+
+    local map = ui.ui_map
+
+    -- ========== Draw Dynamic Attack/Power Bar ==========
+    -- Position it where the attack bar is in the UI image
+    local bar = map.attack_bar
+    local bar_x = ui_x + bar.x * scale
+    local bar_y = ui_y + bar.y * scale
+    local bar_w = bar.width * scale + 28
+    local bar_h = bar.height * scale + 14
+
+    -- Make the bar larger to fully cover the image area (add extra pixels)
+    local extra_width = 8  -- Add 8px to width (4 on each side)
+    local extra_height = 8 -- Add 8px to height
+    bar_x = bar_x - extra_width / 2
+    bar_w = bar_w + extra_width
+    bar_h = bar_h + extra_height
+
+    local show_indicator = self.player_attack_cooldown <= 0 and self.attack_bar.active
+    self:drawDynamicAttackBar(bar_x, bar_y, bar_w, bar_h, show_indicator)
+
+    -- ========== Draw Health Bar Fill ==========
+    local health_bar = map.health_bar
+    local health_percent = math.max(0, self.player.health / self.player.max_health)
+    local hb_x = ui_x + health_bar.x * scale
+    local hb_y = ui_y + health_bar.y * scale
+    local hb_w = health_bar.width * scale
+    local hb_h = health_bar.height * scale
+
+    -- Draw health fill (semi-transparent overlay)
+    love.graphics.setColor(0, 1, 0, 0.3)
+    love.graphics.rectangle("fill", hb_x, hb_y, hb_w * health_percent, hb_h)
+
+    -- Draw health text INSIDE the bar
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.setFont(Fonts.small)
+    love.graphics.printf(math.floor(self.player.health) .. "/" .. self.player.max_health,
+        hb_x, hb_y + (hb_h / 2) - 6, hb_w, "center")
+
+    -- ========== Draw Action Button Icons ==========
+    -- Potion icon (left circle) - coordinates are CENTER
+    local potion_btn = map.potion_button
+    local potion_x = ui_x + potion_btn.x * scale
+    local potion_y = ui_y + potion_btn.y * scale
+    local icon_size = potion_btn.radius * scale
+
+    -- Simple potion icon (red rectangle) - centered in circle
+    love.graphics.setColor(0.8, 0.2, 0.2, 1)
+    local potion_icon_size = icon_size * 0.6
+    love.graphics.rectangle("fill", potion_x - potion_icon_size / 2, potion_y - potion_icon_size / 2,
+        potion_icon_size, potion_icon_size)
+
+    -- Draw cooldown overlay if on cooldown
+    if self.health_potion_cooldown > 0 then
+        local potion_def = Items.getConsumable("health_potion")
+        local max_cooldown = potion_def.get_cooldown(self.health_potion.level)
+        local cooldown_percent = 1 - (self.health_potion_cooldown / max_cooldown)
+        love.graphics.setColor(0, 0, 0, 0.7)
+        local angle_start = -math.pi / 2
+        local angle_end = angle_start + (2 * math.pi * (1 - cooldown_percent))
+        love.graphics.arc("fill", potion_x, potion_y, potion_btn.radius * scale,
+            angle_start, angle_end, 32)
+    end
+
+    -- Weapon icon (right circle) - coordinates are CENTER
+    local weapon_btn = map.weapon_button
+    local weapon_x = ui_x + weapon_btn.x * scale
+    local weapon_y = ui_y + weapon_btn.y * scale
+
+    local weapon = self.player:getWeapon()
+    if weapon then
+        local weapon_def = Items.getWeapon(weapon.id)
+        if weapon_def and weapon_def.image and Images.battle_weapons then
+            local weapon_img = Images.battle_weapons[weapon_def.image]
+            if weapon_img then
+                love.graphics.setColor(1, 1, 1, 1)
+                local w_img_w = weapon_img:getWidth()
+                local w_img_h = weapon_img:getHeight()
+                local w_scale = math.min(icon_size * 1.5 / w_img_w, icon_size * 1.5 / w_img_h)
+                love.graphics.draw(weapon_img, weapon_x, weapon_y, 0, w_scale, w_scale,
+                    w_img_w / 2, w_img_h / 2)
+            end
+        end
+    end
+
+    -- Draw weapon cooldown overlay
+    if self.player_attack_cooldown > 0 then
+        local max_cooldown = self:getPlayerAttackCooldown()
+        local cooldown_percent = 1 - (self.player_attack_cooldown / max_cooldown)
+        love.graphics.setColor(0, 0, 0, 0.7)
+        local angle_start = -math.pi / 2
+        local angle_end = angle_start + (2 * math.pi * (1 - cooldown_percent))
+        love.graphics.arc("fill", weapon_x, weapon_y, weapon_btn.radius * scale,
+            angle_start, angle_end, 32)
+    end
+
+    -- ========== Draw Equipment Slot Icons (PASSIVES ONLY) ==========
+    -- Equipment slots are positioned WITHIN the UI image at the bottom slots
+    local eq_slots = map.equipment_slots
+
+    -- Collect only passive items (skip weapons)
+    local passives = {}
+    for _, item in ipairs(self.player.equipment) do
+        if item.type == "passive" then
+            table.insert(passives, item)
+        end
+    end
+
+    for i = 1, eq_slots.count do
+        -- Position relative to UI image (not screen bottom)
+        local slot_x = ui_x + (eq_slots.x_start + (i - 1) * (eq_slots.slot_size + eq_slots.spacing)) * scale
+        local slot_y = ui_y + eq_slots.y * scale -- Position within the UI image
+        local slot_size = eq_slots.slot_size * scale
+
+        local passive_item = passives[i]
+        if passive_item then
+            -- Draw item initial
+            love.graphics.setColor(DOS.BRIGHT_CYAN)
+            love.graphics.setFont(Fonts.small)
+            local passive_def = Items.getPassive(passive_item.id)
+            if passive_def then
+                local item_name = passive_def.name:sub(1, 1)
+                love.graphics.printf(item_name, slot_x, slot_y + slot_size / 2 - 6, slot_size, "center")
+            end
+        end
+    end
+
+    -- ========== Draw Souls Display ==========
+    love.graphics.setColor(DOS.GREEN)
+    love.graphics.setFont(Fonts.small)
+    local souls_text = "SOULS: " .. math.floor(self.souls)
+    -- Position souls display below the UI image
+    love.graphics.printf(souls_text, ui_x, ui_y + img_h + 4, img_w, "center")
 
     love.graphics.setColor(1, 1, 1, 1)
 end
@@ -826,6 +1097,9 @@ end
 
 function Playing:mousemoved(x, y)
     local w, h = love.graphics.getDimensions()
+    local ui = Config.BATTLE_UI
+
+    -- Check settings button hover
     local settings_button_size = 30
     local settings_button_x = w - settings_button_size - 10
     local settings_button_y = 10
@@ -835,6 +1109,85 @@ function Playing:mousemoved(x, y)
         self.settings_button_hovered = true
     else
         self.settings_button_hovered = false
+    end
+
+    -- Check action button hovers (must match draw() layout calculation)
+    if ui.use_image and Images.battle_ui then
+        -- Image-based UI coordinates
+        local center_x = w / 2
+        local enemy_health_y = 32
+        local enemy_sprite_y = enemy_health_y + ui.health_bars.height + 120
+        local current_y = enemy_sprite_y + 100 + ui.spacing.enemy_health_to_attack
+        local attack_bar_y = current_y
+
+        local scale = ui.image_scale
+        local img = Images.battle_ui
+        local img_w = img:getWidth() * scale
+        local ui_x = center_x - img_w / 2
+        local ui_y = attack_bar_y
+
+        local map = ui.ui_map
+
+        -- Potion button (left circle) - coordinates are CENTER
+        local potion_btn = map.potion_button
+        local potion_center_x = ui_x + potion_btn.x * scale
+        local potion_center_y = ui_y + potion_btn.y * scale
+        local potion_radius = potion_btn.radius * scale
+        local potion_dist = math.sqrt((x - potion_center_x) ^ 2 + (y - potion_center_y) ^ 2)
+
+        -- Weapon button (right circle) - coordinates are CENTER
+        local weapon_btn = map.weapon_button
+        local weapon_center_x = ui_x + weapon_btn.x * scale
+        local weapon_center_y = ui_y + weapon_btn.y * scale
+        local weapon_radius = weapon_btn.radius * scale
+        local weapon_dist = math.sqrt((x - weapon_center_x) ^ 2 + (y - weapon_center_y) ^ 2)
+
+        if potion_dist <= potion_radius then
+            self.hovered_action_button = "potion"
+        elseif weapon_dist <= weapon_radius then
+            self.hovered_action_button = "weapon"
+        else
+            self.hovered_action_button = nil
+        end
+    else
+        -- Fallback programmatic UI
+        local center_x = w / 2
+
+        -- Calculate button_y using same logic as draw() (4px grid aligned)
+        local enemy_health_y = 32                                                  -- 8 * 4
+        local enemy_sprite_y = enemy_health_y + ui.health_bars.height + 120        -- 120 = 30 * 4
+        local current_y = enemy_sprite_y + 100 + ui.spacing.enemy_health_to_attack -- 100 = 25 * 4
+        local attack_bar_y = current_y
+        current_y = current_y + Config.ATTACK_BAR.position.height + ui.spacing.attack_to_player_health
+        local player_health_y = current_y
+        current_y = current_y + ui.health_bars.height + ui.spacing.player_health_to_buttons
+        local button_y = current_y
+
+        local button_size = ui.action_buttons.size
+        local button_spacing = ui.action_buttons.spacing
+        local total_button_width = (button_size * 2) + button_spacing
+        local buttons_left = center_x - total_button_width / 2
+        local potion_button_x = buttons_left
+        local weapon_button_x = buttons_left + button_size + button_spacing
+
+        -- Check potion button (circular hit test)
+        local potion_center_x = potion_button_x + button_size / 2
+        local potion_center_y = button_y + button_size / 2
+        local potion_dist = math.sqrt((x - potion_center_x) ^ 2 + (y - potion_center_y) ^ 2)
+
+        -- Check weapon button (circular hit test)
+        local weapon_center_x = weapon_button_x + button_size / 2
+        local weapon_center_y = button_y + button_size / 2
+        local weapon_dist = math.sqrt((x - weapon_center_x) ^ 2 + (y - weapon_center_y) ^ 2)
+
+        local radius = button_size / 2
+        if potion_dist <= radius then
+            self.hovered_action_button = "potion"
+        elseif weapon_dist <= radius then
+            self.hovered_action_button = "weapon"
+        else
+            self.hovered_action_button = nil
+        end
     end
 end
 
@@ -852,17 +1205,13 @@ function Playing:mousepressed(x, y, button)
             return
         end
 
-        -- Check defense meter click (when waiting for defense)
-        if self.waiting_for_defense then
-            local meter_x = self.defense_meter.x
-            local meter_y = self.defense_meter.y
-            local meter_w = self.defense_meter.width
-            local meter_h = self.defense_meter.height
-
-            if x >= meter_x and x <= meter_x + meter_w and
-                y >= meter_y and y <= meter_y + meter_h then
-                self:processDefense()
-            end
+        -- Check action button clicks
+        if self.hovered_action_button == "potion" then
+            self:useHealthPotion()
+            return
+        elseif self.hovered_action_button == "weapon" then
+            self:playerAttack()
+            return
         end
     end
 end
@@ -870,8 +1219,9 @@ end
 function Playing:keypressed(key)
     if key == "escape" then
         self:openSettings()
-    elseif key == "space" and self.waiting_for_defense then
-        self:processDefense()
+    elseif key == "space" then
+        -- Player attacks (real-time combat)
+        self:playerAttack()
     end
 end
 
@@ -886,154 +1236,15 @@ function Playing:openShop()
         boss_level = self.boss_level,
         enemy_wave = self.enemy_wave,
         enemy_index = self.enemy_index,
-        player_weapon = self.player.weapon,
-        player_passives = self.player.passives,
+        player_equipment = self.player.equipment,
+        health_potion = self.health_potion, -- Include health potion
         player_consumables = self.player_consumables
     }
 
     Gamestate.switch(Shop, self, game_data)
 end
 
-function Playing:updateDefenseMeter()
-    -- Rebuild defense meter with current player stats (including consumable effects)
-    if not self.defense_meter then return end
-
-    -- Get config values
-    local defense_config = Config.DEFENSE_METER
-    local zones_config = defense_config.zones
-    local bonus_scaling = defense_config.bonus_scaling
-    local size_limits = defense_config.size_limits
-
-    -- Get player stats
-    local stats = self.player.calculated_stats or {}
-
-    -- Calculate positions dynamically from config
-    local current_pos = 0.0
-    local defense_zones = {}
-
-    for i, zone_config in ipairs(zones_config) do
-        local zone_size = zone_config.size
-
-        -- Apply player bonuses to defense zones (not fail zones)
-        if zone_config.type ~= "fail" then
-            local bonus = (stats[zone_config.type .. "_window_bonus"] or 0) + (stats.all_defense_window_bonus or 0)
-            zone_size = zone_size + (bonus * (bonus_scaling[zone_config.type] or 0))
-
-            -- Clamp to size limits
-            local limits = size_limits[zone_config.type]
-            if limits then
-                zone_size = math.max(limits.min, math.min(limits.max, zone_size))
-            end
-        else
-            -- For fail zones, just clamp to limits
-            local limits = size_limits.fail
-            if zone_config.size and limits then
-                zone_size = math.max(limits.min, math.min(limits.max, zone_size))
-            end
-        end
-
-        -- Use explicit position if provided, otherwise continue from current
-        local start_pos = zone_config.position or current_pos
-
-        -- Calculate stop position
-        local stop_pos
-        if zone_config.size == nil then
-            -- Auto-fill remaining space
-            stop_pos = 1.0
-        else
-            stop_pos = start_pos + (zone_size / 100)
-        end
-
-        -- Map color to result type for PowerMeter
-        local result_type = "tails" -- default
-        if zone_config.color == "heads" then
-            result_type = "heads"
-        elseif zone_config.color == "edge" or zone_config.color == "custom" then
-            result_type = "edge"
-        end
-
-        -- Build zone data
-        local zone_data = {
-            type = zone_config.type,
-            start = start_pos,
-            stop = stop_pos,
-            result = result_type
-        }
-
-        -- Add custom color if specified
-        if zone_config.custom_color then
-            zone_data.color_override = zone_config.custom_color
-        end
-
-        table.insert(defense_zones, zone_data)
-        current_pos = stop_pos
-    end
-
-    -- Store defense zones for mapping (used to determine which zone was hit)
-    self.defense_meter.defense_zones = defense_zones
-
-    -- Rebuild power meter zones to match defense zones
-    local Config = require("config")
-    local original_heads = Config.POWER_METER.heads
-    local original_edge = Config.POWER_METER.edge
-
-    -- Build heads and edge configs from defense zones
-    local heads_config = {}
-    local edge_config = {}
-
-    for _, zone in ipairs(defense_zones) do
-        if zone.type ~= "fail" then
-            local zone_size_percent = (zone.stop - zone.start) * 100
-
-            if zone.result == "heads" then
-                table.insert(heads_config, {
-                    position = zone.start,
-                    size = zone_size_percent,
-                    level = 1
-                })
-            elseif zone.result == "edge" then
-                table.insert(edge_config, {
-                    position = zone.start,
-                    size = zone_size_percent
-                })
-            end
-        end
-    end
-
-    -- Apply custom configs
-    Config.POWER_METER.heads = heads_config
-    Config.POWER_METER.edge = edge_config
-
-    -- Rebuild zones
-    local effects = {
-        heads_zone_size_multiplier = 1.0,
-        edge_zone_size_multiplier = 1.0,
-        extra_heads_zones = 0
-    }
-    self.defense_meter:rebuildZones(effects)
-
-    -- Map power meter zones to defense types based on position
-    for _, pm_zone in ipairs(self.defense_meter.zones) do
-        local zone_center = (pm_zone.start + pm_zone.stop) / 2
-
-        -- Find which defense zone this power meter zone belongs to
-        for _, def_zone in ipairs(defense_zones) do
-            if zone_center >= def_zone.start and zone_center < def_zone.stop then
-                pm_zone.defense_type = def_zone.type
-
-                -- Apply color override if specified
-                if def_zone.color_override then
-                    pm_zone.color_override = def_zone.color_override
-                end
-                break
-            end
-        end
-    end
-
-    -- Restore original config
-    Config.POWER_METER.heads = original_heads
-    Config.POWER_METER.edge = original_edge
-end
+-- OLD updateDefenseMeter function removed - not needed for real-time attack bar system
 
 function Playing:openSettings()
     local Gamestate = require("utils.gamestate")
@@ -1045,8 +1256,8 @@ function Playing:openSettings()
         boss_level = self.boss_level,
         enemy_wave = self.enemy_wave,
         enemy_index = self.enemy_index,
-        player_weapon = self.player.weapon,
-        player_passives = self.player.passives,
+        player_equipment = self.player.equipment,
+        health_potion = self.health_potion, -- Include health potion
         player_consumables = self.player_consumables
     }
 

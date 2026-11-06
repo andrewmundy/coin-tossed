@@ -53,7 +53,7 @@ Items.WEAPONS = {
     }
 }
 
--- Passive definitions
+-- Passive definitions (redesigned for real-time combat)
 Items.PASSIVES = {
     armor = {
         name = "Armor",
@@ -61,39 +61,7 @@ Items.PASSIVES = {
         type = "passive",
         effect = function(level, rarity_mult)
             return {
-                health_bonus = 20 * level * rarity_mult
-            }
-        end
-    },
-    boots = {
-        name = "Boots",
-        description = "Increases parry window",
-        type = "passive",
-        effect = function(level, rarity_mult)
-            return {
-                parry_window_bonus = 0.05 * level * rarity_mult -- 5% per level
-            }
-        end
-    },
-    shield = {
-        name = "Shield",
-        description = "Increases block window and reduces block damage",
-        type = "passive",
-        effect = function(level, rarity_mult)
-            return {
-                block_window_bonus = 0.10 * level * rarity_mult,    -- 10% per level
-                block_damage_reduction = 0.20 * level * rarity_mult -- 20% per level
-            }
-        end
-    },
-    helmet = {
-        name = "Helmet",
-        description = "Increases dodge window, reduces crit damage",
-        type = "passive",
-        effect = function(level, rarity_mult)
-            return {
-                dodge_window_bonus = 0.08 * level * rarity_mult,       -- 8% per level
-                critical_damage_reduction = 0.15 * level * rarity_mult -- 15% per level
+                health_bonus = 25 * level * rarity_mult -- 25 HP per level
             }
         end
     },
@@ -103,63 +71,19 @@ Items.PASSIVES = {
         type = "passive",
         effect = function(level, rarity_mult)
             return {
-                attack_speed_bonus = 0.10 * level * rarity_mult, -- 10% per level
-                attack_damage_bonus = 0.15 * level * rarity_mult -- 15% per level
-            }
-        end
-    },
-    amulet = {
-        name = "Amulet",
-        description = "Lifesteal on parry, heal on kill",
-        type = "passive",
-        effect = function(level, rarity_mult)
-            return {
-                parry_lifesteal = 0.20 * level * rarity_mult, -- 20% per level
-                kill_heal = 10 * level * rarity_mult          -- 10 HP per level
-            }
-        end
-    },
-    ring = {
-        name = "Ring",
-        description = "Increases all defense windows, reduces failed defense damage",
-        type = "passive",
-        effect = function(level, rarity_mult)
-            return {
-                all_defense_window_bonus = 0.03 * level * rarity_mult,       -- 3% per level
-                failed_defense_damage_reduction = 0.10 * level * rarity_mult -- 10% per level
-            }
-        end
-    },
-    cloak = {
-        name = "Cloak",
-        description = "Increases dodge window, chance to avoid failed defense damage",
-        type = "passive",
-        effect = function(level, rarity_mult)
-            return {
-                dodge_window_bonus = 0.12 * level * rarity_mult,         -- 12% per level
-                failed_defense_avoid_chance = 0.15 * level * rarity_mult -- 15% per level
+                attack_speed_bonus = 0.12 * level * rarity_mult, -- 12% faster cooldown
+                attack_damage_bonus = 0.18 * level * rarity_mult -- 18% more damage
             }
         end
     },
     bracers = {
         name = "Bracers",
-        description = "Increases attack damage and critical hit chance",
+        description = "Increases critical hit chance and damage",
         type = "passive",
         effect = function(level, rarity_mult)
             return {
-                attack_damage_bonus = 0.20 * level * rarity_mult, -- 20% per level
-                critical_hit_chance = 0.10 * level * rarity_mult  -- 10% per level
-            }
-        end
-    },
-    greaves = {
-        name = "Greaves",
-        description = "Increases block window and reduces block damage",
-        type = "passive",
-        effect = function(level, rarity_mult)
-            return {
-                block_window_bonus = 0.15 * level * rarity_mult,    -- 15% per level
-                block_damage_reduction = 0.25 * level * rarity_mult -- 25% per level
+                attack_damage_bonus = 0.15 * level * rarity_mult, -- 15% more damage
+                critical_hit_chance = 0.12 * level * rarity_mult  -- 12% crit chance
             }
         end
     },
@@ -169,8 +93,104 @@ Items.PASSIVES = {
         type = "passive",
         effect = function(level, rarity_mult)
             return {
-                health_bonus = 15 * level * rarity_mult,     -- 15 HP per level
+                health_bonus = 20 * level * rarity_mult,     -- 20 HP per level
                 max_souls_bonus = 0.20 * level * rarity_mult -- 20% per level
+            }
+        end
+    },
+    amulet = {
+        name = "Amulet",
+        description = "Lifesteal on hit and heal on kill",
+        type = "passive",
+        effect = function(level, rarity_mult)
+            return {
+                lifesteal = 0.08 * level * rarity_mult,  -- 8% lifesteal per level
+                kill_heal = 15 * level * rarity_mult     -- 15 HP on kill per level
+            }
+        end
+    },
+    ring = {
+        name = "Ring",
+        description = "Slows enemy attacks and reduces damage taken",
+        type = "passive",
+        effect = function(level, rarity_mult)
+            return {
+                enemy_attack_slow = 0.10 * level * rarity_mult, -- 10% slower per level
+                damage_reduction = 0.08 * level * rarity_mult   -- 8% less damage taken
+            }
+        end
+    },
+    boots = {
+        name = "Boots",
+        description = "Faster attack cooldown",
+        type = "passive",
+        effect = function(level, rarity_mult)
+            return {
+                attack_speed_bonus = 0.15 * level * rarity_mult -- 15% faster cooldown
+            }
+        end
+    },
+    cloak = {
+        name = "Cloak",
+        description = "Chance to dodge attacks and reduce damage",
+        type = "passive",
+        effect = function(level, rarity_mult)
+            return {
+                dodge_chance = 0.08 * level * rarity_mult,     -- 8% dodge chance
+                damage_reduction = 0.10 * level * rarity_mult  -- 10% damage reduction
+            }
+        end
+    },
+    necklace = {
+        name = "Necklace",
+        description = "Increases special attack zone size",
+        type = "passive",
+        effect = function(level, rarity_mult)
+            return {
+                special_zone_bonus = 0.10 * level * rarity_mult -- 10% larger special zone
+            }
+        end
+    },
+    gloves = {
+        name = "Gloves",
+        description = "Increases heavy attack zone size and damage",
+        type = "passive",
+        effect = function(level, rarity_mult)
+            return {
+                heavy_zone_bonus = 0.12 * level * rarity_mult,  -- 12% larger heavy zone
+                attack_damage_bonus = 0.10 * level * rarity_mult -- 10% more damage
+            }
+        end
+    },
+    helmet = {
+        name = "Helmet",
+        description = "Reduces critical damage taken",
+        type = "passive",
+        effect = function(level, rarity_mult)
+            return {
+                health_bonus = 15 * level * rarity_mult,              -- 15 HP per level
+                critical_damage_reduction = 0.20 * level * rarity_mult -- 20% crit reduction
+            }
+        end
+    },
+    cape = {
+        name = "Cape",
+        description = "Health regeneration over time",
+        type = "passive",
+        effect = function(level, rarity_mult)
+            return {
+                health_regen = 2 * level * rarity_mult -- 2 HP/sec per level
+            }
+        end
+    },
+    shield = {
+        name = "Shield",
+        description = "Massive damage reduction",
+        type = "passive",
+        effect = function(level, rarity_mult)
+            return {
+                damage_reduction = 0.15 * level * rarity_mult, -- 15% damage reduction
+                health_bonus = 20 * level * rarity_mult        -- 20 HP bonus
             }
         end
     }
@@ -180,12 +200,23 @@ Items.PASSIVES = {
 Items.CONSUMABLES = {
     health_potion = {
         name = "Health Potion",
-        description = "Instantly restores health",
+        description = "Restores health (reusable)",
         type = "consumable",
+        reusable = true, -- This potion is always equipped and reusable
+        is_starter = true, -- Given to player at start
         effect = function(level, rarity_mult)
+            local Config = require("config")
+            local base_heal = Config.HEALTH_POTION.heal_amount_base
+            local per_level = Config.HEALTH_POTION.heal_amount_per_level
             return {
-                instant_heal = 50 * level * rarity_mult
+                instant_heal = (base_heal + (level - 1) * per_level) * rarity_mult
             }
+        end,
+        get_cooldown = function(level)
+            local Config = require("config")
+            local base_cd = Config.HEALTH_POTION.base_cooldown
+            local reduction = Config.HEALTH_POTION.cooldown_reduction_per_level
+            return math.max(3.0, base_cd - (level - 1) * reduction) -- Minimum 3 second cooldown
         end
     },
     damage_potion = {

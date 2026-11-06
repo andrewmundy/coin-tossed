@@ -9,21 +9,21 @@ Enemy.TYPES = {
         name = "Bandit",
         health = 50,
         damage = 5,
-        attack_speed = 0.8, -- seconds between attacks
+        attack_speed = 2.5, -- seconds between attacks (increased for more manageable combat)
         image = "Skeleton_GBC.png" -- Using skeleton as placeholder
     },
     warrior = {
         name = "Warrior",
         health = 100,
         damage = 10,
-        attack_speed = 1.5,
+        attack_speed = 3.0,
         image = "Goldman_GBC.png"
     },
     mage = {
         name = "Mage",
         health = 40,
         damage = 20,
-        attack_speed = 1.8,
+        attack_speed = 3.5,
         image = "Wraith_GBC.png"
     },
     -- Bosses
@@ -31,7 +31,7 @@ Enemy.TYPES = {
         name = "Boss 1",
         health = 150,
         damage = 25,
-        attack_speed = 2.0,
+        attack_speed = 4.0,
         image = "Dragonlord_DQ_GBC.png",
         is_boss = true
     },
@@ -39,7 +39,7 @@ Enemy.TYPES = {
         name = "Boss 2",
         health = 300,
         damage = 15,
-        attack_speed = 1.2,
+        attack_speed = 2.8,
         image = "Chimaera_DQ_GBC.png",
         is_boss = true
     },
@@ -47,7 +47,7 @@ Enemy.TYPES = {
         name = "Boss 3",
         health = 400,
         damage = 30,
-        attack_speed = 0.9,
+        attack_speed = 2.5,
         image = "120px-Malroth_IandII_gbc.png",
         is_boss = true
     },
@@ -55,7 +55,7 @@ Enemy.TYPES = {
         name = "Wolf",
         health = 60,
         damage = 8,
-        attack_speed = 1.0,
+        attack_speed = 2.2,
         image = "Wolf_GBC.png"
     }
 }

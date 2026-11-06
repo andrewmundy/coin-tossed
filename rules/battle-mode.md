@@ -1,23 +1,37 @@
-Battle mode
+Battle mode - Real-Time Combat
 
-- Attack
-  - Character auto attacks after each defense phase
-  - Their weapon determines the speed (duration between attacks) and power (attack damage)
-- Defense
-  - Player uses the bar to select their defense
-  - Power bar has three sections between the tails or fail bar
-    - parry
-      - smallest section
-      - blocks 100%
-      - deals damage
-    - block
-      - Largest section
-      - allows some damage
-    - dodge
-      - medium section
-      - blocks fully
-    - fail
-      - enemy does damage
+- Combat System
+  - Real-time action combat - both player and enemy act independently
+  - Attack bar always oscillates - player can attack anytime (when off cooldown)
+  - Enemy attacks on their own timer with visual telegraph warning
+  
+- Attack Bar
+  - Bar constantly moves back and forth
+  - Press SPACE to attack based on current bar position:
+    - Regular Attack (55% of bar, gray)
+      - 1.0x damage multiplier
+      - Safe, reliable choice
+    - Heavy Attack (30% of bar, blue)
+      - 1.5x damage multiplier
+      - Medium risk/reward
+    - Special Attack (15% of bar, yellow)
+      - 2.5x damage multiplier
+      - Highest risk/reward
+      
+- Player Attack
+  - Press SPACE anytime to attack (if off cooldown)
+  - Attack cooldown based on weapon speed:
+    - Fast weapons: 0.5s cooldown
+    - Medium weapons: 1.0s cooldown
+    - Slow weapons: 1.5s cooldown
+  - Damage = base weapon damage × attack type multiplier
+  - Cooldown shown as bar above attack bar (green when ready)
+  
+- Enemy Attack
+  - Enemy attacks independently on their own timer
+  - Visual telegraph warning 0.5s before attack (flashing red text)
+  - No defense phase - damage is unavoidable
+  - Player must race to kill enemy before taking too much damage
 - Enemies
   - low level enemy
     - bandit
